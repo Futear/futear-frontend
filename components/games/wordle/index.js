@@ -9,37 +9,59 @@ export function Playing({ game }) {
 }
 
 export function End({ result, state, homeUrl }) {
-  const data = state || result?.gameData || {};
+  // Combina el resultado final con el estado actual.
+  // entity, meta, type y stats pueden venir de result.gameData.
+  const data = {
+    ...(result?.gameData || {}),
+    ...(state || {}),
+  };
 
   const type = data.type;
-
-  const entity = data.entity;
+  const entity = data.entity || null;
   const meta = data.meta || {};
   const stats = data.stats || {};
 
   const safeWord = data.word ?? "";
   const safeAttempts = data.attempts ?? [];
+  const maxAttempts = data.maxAttempts ?? 6;
 
   const isPlayer = type === "player";
   const isClub = type === "club";
   const isNational = type === "nationalTeam";
 
-  const shortName = meta.shortName || "-";
+  const displayName =
+    meta.displayName ||
+    meta.shortName ||
+    entity?.shortName ||
+    entity?.fullName ||
+    entity?.name ||
+    "-";
+
   const confederation = meta.confederation || "-";
-  const fifaRanking = meta.fifaRanking || "-";
+  const fifaRanking = meta.fifaRanking ?? "-";
   const code = meta.code || "-";
 
   const image =
     meta.image ||
+    entity?.profileImage ||
+    entity?.logo ||
     entity?.logoUrl ||
     entity?.flagImage ||
-    entity?.profileImage ||
     null;
 
   const country = meta.country;
-
   const positions = meta.positions || [];
   const nationalities = meta.nationalities || [];
+
+  // Estadísticas de la partida.
+  const won = data.won ?? data.gameWon ?? false;
+  const attemptsUsed = safeAttempts.filter(
+    (attempt) => attempt != null && attempt !== "",
+  ).length;
+
+  const modeName = data.modeName || data.modeLabel || data.mode || "Wordle";
+
+  const resultLabel = won ? "Victoria" : "Derrota";
 
   return (
     <EndScreen
@@ -51,15 +73,17 @@ export function End({ result, state, homeUrl }) {
           {image && (
             <img
               src={image}
-              alt={shortName}
-              className={`w-20 h-20 shadow-lg rounded-md ${isPlayer ? "object-cover" : "object-contain"}`}
+              alt={displayName}
+              className={`w-20 h-20 shadow-lg rounded-md ${
+                isPlayer ? "object-cover" : "object-contain"
+              }`}
             />
           )}
 
           <WordleGrid
             attempts={safeAttempts}
             currentGuess=""
-            maxAttempts={data.maxAttempts ?? 6}
+            maxAttempts={maxAttempts}
             gameOver
             word={safeWord}
           />
@@ -67,60 +91,61 @@ export function End({ result, state, homeUrl }) {
       }
       rightStats={
         <>
-          {/* NAME */}
+          {/* Entidad descubierta */}
           <tr>
             <td className="py-2 font-semibold">
               {isClub ? "Club" : isNational ? "Selección" : "Jugador"}
             </td>
-            <td
-              className={`py-2 text-right flex items-center justify-end gap-2`}
-            >
-              {isNational && code ? (
+
+            <td className="py-2 text-right">
+              {isNational && code !== "-" && (
                 <img
                   src={`https://flagcdn.com/${code.toLowerCase()}.svg`}
-                  alt={shortName}
-                  className="w-4 h-4"
+                  alt={displayName}
+                  className="inline-block w-4 h-4 mr-2"
                 />
-              ) : null}
-              {shortName}
+              )}
+
+              {displayName}
             </td>
           </tr>
 
-          {/* CONFEDERATION (national only) */}
-          {isNational ||
-            (isClub && confederation && (
-              <tr>
-                <td className="py-2 font-semibold">Confederación</td>
-                <td className="py-2 text-right">{confederation}</td>
-              </tr>
-            ))}
+          {/* Confederación */}
+          {(isNational || isClub) && meta.confederation && (
+            <tr>
+              <td className="py-2 font-semibold">Confederación</td>
+              <td className="py-2 text-right">{confederation}</td>
+            </tr>
+          )}
 
-          {/* FIFA RANKING (national only) */}
-          {isNational && fifaRanking !== null && (
+          {/* Ranking FIFA */}
+          {isNational && meta.fifaRanking != null && (
             <tr>
               <td className="py-2 font-semibold">Ranking FIFA</td>
               <td className="py-2 text-right">{fifaRanking}</td>
             </tr>
           )}
 
-          {/* COUNTRY */}
+          {/* País del club */}
           {isClub && country && (
             <tr>
               <td className="py-2 font-semibold">País</td>
-              <td className="py-2 text-right flex items-center justify-end gap-2">
-                {country?.flagImage && (
-                  <img
-                    src={country.flagImage}
-                    alt={country.name}
-                    className="w-4 h-4"
-                  />
-                )}
-                {country?.name}
+              <td className="py-2 text-right">
+                <div className="flex items-center justify-end gap-2">
+                  {country.flagImage && (
+                    <img
+                      src={country.flagImage}
+                      alt={country.name || ""}
+                      className="w-4 h-4"
+                    />
+                  )}
+                  {country.name || country}
+                </div>
               </td>
             </tr>
           )}
 
-          {/* POSITIONS */}
+          {/* Posiciones */}
           {isPlayer && positions.length > 0 && (
             <tr>
               <td className="py-2 font-semibold">Posición</td>
@@ -128,24 +153,28 @@ export function End({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* NATIONALITIES */}
+          {/* Nacionalidades */}
           {isPlayer && nationalities.length > 0 && (
             <tr>
               <td className="py-2 font-semibold">
                 Nacionalidad{nationalities.length > 1 ? "es" : ""}
               </td>
+
               <td className="py-2 text-right">
                 <div className="flex justify-end gap-1 flex-wrap">
-                  {nationalities.map((n, i) => (
-                    <div key={i} className="flex items-center gap-1">
-                      {n.flagImage && (
+                  {nationalities.map((nationality, index) => (
+                    <div
+                      key={`${nationality.code || nationality.name || index}-${index}`}
+                      className="flex items-center gap-1"
+                    >
+                      {nationality.flagImage && (
                         <img
-                          src={n.flagImage}
-                          alt={n.name}
+                          src={nationality.flagImage}
+                          alt={nationality.name || ""}
                           className="w-4 h-4"
                         />
                       )}
-                      <span>{n.name}</span>
+                      <span>{nationality.name || nationality}</span>
                     </div>
                   ))}
                 </div>
@@ -153,7 +182,7 @@ export function End({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* CLUB (player only) */}
+          {/* Club actual */}
           {isPlayer && meta.club && (
             <tr>
               <td className="py-2 font-semibold">Club</td>
@@ -163,27 +192,40 @@ export function End({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* STATS (player only) */}
-          {isPlayer && stats?.goals !== undefined && (
+          {/* Estadísticas históricas del jugador */}
+          {isPlayer && stats.goals != null && (
             <tr>
               <td className="py-2 font-semibold">Goles</td>
               <td className="py-2 text-right">{stats.goals}</td>
             </tr>
           )}
 
-          {isPlayer && stats?.appearances !== undefined && (
+          {isPlayer && stats.appearances != null && (
             <tr>
               <td className="py-2 font-semibold">Partidos</td>
               <td className="py-2 text-right">{stats.appearances}</td>
             </tr>
           )}
 
-          {isPlayer && stats?.assists !== undefined && (
+          {isPlayer && stats.assists != null && (
             <tr>
               <td className="py-2 font-semibold">Asistencias</td>
               <td className="py-2 text-right">{stats.assists}</td>
             </tr>
           )}
+
+          {/* Estadísticas de la partida */}
+          <tr>
+            <td className="py-2 font-semibold">Modo</td>
+            <td className="py-2 text-right">{modeName}</td>
+          </tr>
+
+          <tr>
+            <td className="py-2 font-semibold">Intentos</td>
+            <td className="py-2 text-right">
+              {attemptsUsed} / {maxAttempts}
+            </td>
+          </tr>
         </>
       }
     />

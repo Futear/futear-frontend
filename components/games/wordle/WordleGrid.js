@@ -1,86 +1,64 @@
 "use client";
 
 export default function WordleGrid({
-  attempts,
-  currentGuess,
-  maxAttempts,
-  gameOver,
-  word,
+  attempts = [],
+  currentGuess = "",
+  maxAttempts = 6,
+  gameOver = false,
+  word = "",
 }) {
-  const rows = [];
-
-  /* =================================
-     RESPONSIVE SPACING
-  ================================= */
-
   const GAP_MOBILE = 4;
   const GAP_DESKTOP = 8;
 
   const WORD_SPACE_MOBILE = 8;
   const WORD_SPACE_DESKTOP = 12;
 
-  /* tamaño máximo de celda */
-
   const MAX_CELL_MOBILE = 24;
   const MAX_CELL_DESKTOP = 52;
-  const words = word.split(" ");
 
+  const words = String(word).split(" ");
   const wordChars = words.join("").split("");
 
-  /* =================================
-     🔥 DETECTAR MULTI-WORD (SIN TOCAR word)
-  ================================= */
-
-  // Detecta cambios de mayúscula tipo "AtleticoMadrid"
   const splitIndexes = [];
-
   let accumulated = 0;
 
-  words.forEach((w, index) => {
-    accumulated += w.length;
+  words.forEach((item, index) => {
+    accumulated += item.length;
 
     if (index < words.length - 1) {
       splitIndexes.push(accumulated);
     }
   });
 
-  /* =================================
-     STATUS STYLE
-  ================================= */
-
   const getEvaluatedStyles = (status) => {
     switch (status) {
       case "correct":
         return "bg-green-500 border-green-500 text-white";
+
       case "present":
         return "bg-yellow-500 border-yellow-500 text-white";
+
       case "absent":
         return "bg-gray-500 border-gray-500 text-white";
+
       default:
-        return "bg-gray-200 dark:bg-gray-700 border-gray-400";
+        return "bg-gray-200 dark:bg-gray-700 border-gray-400 text-gray-900 dark:text-white";
     }
   };
 
-  /* =================================
-     BUILD ROW
-  ================================= */
-
   function buildRow(guess = "", evaluation = []) {
-    const letters = guess.split("");
-    let letterIndex = 0;
+    const letters = String(guess).split("");
 
-    /* 👇 columnas con separación extra */
     const columns = [];
 
-    wordChars.forEach((c, i) => {
+    wordChars.forEach((_, index) => {
       columns.push(
         `minmax(0, clamp(${MAX_CELL_MOBILE}px, 6vw, ${MAX_CELL_DESKTOP}px))`,
       );
 
-      // 👇 inserta columna separadora
-      if (splitIndexes.includes(i + 1)) {
+      if (splitIndexes.includes(index + 1)) {
         columns.push(
-          `clamp(${WORD_SPACE_MOBILE}px,2vw,${WORD_SPACE_DESKTOP}px)`,
+          `clamp(${WORD_SPACE_MOBILE}px, 2vw, ${WORD_SPACE_DESKTOP}px)`,
         );
       }
     });
@@ -90,16 +68,15 @@ export default function WordleGrid({
         className="grid w-full justify-center"
         style={{
           gridTemplateColumns: columns.join(" "),
-          gap: `clamp(${GAP_MOBILE}px,1vw,${GAP_DESKTOP}px)`,
+          gap: `clamp(${GAP_MOBILE}px, 1vw, ${GAP_DESKTOP}px)`,
         }}
       >
-        {wordChars.map((char, i) => {
-          const letter = letters[letterIndex] || "";
-          const evalItem = evaluation[letterIndex];
-          letterIndex++;
+        {wordChars.map((_, index) => {
+          const letter = letters[index] || "";
+          const evalItem = evaluation[index];
 
           return (
-            <div key={i} className="contents">
+            <div key={index} className="contents">
               <div
                 className={`
                   border-2
@@ -114,8 +91,7 @@ export default function WordleGrid({
                 {letter}
               </div>
 
-              {/* 👇 separador visual */}
-              {splitIndexes.includes(i + 1) && <div />}
+              {splitIndexes.includes(index + 1) && <div />}
             </div>
           );
         })}
@@ -123,32 +99,30 @@ export default function WordleGrid({
     );
   }
 
-  /* =================================
-     ATTEMPTS
-  ================================= */
+  const rows = [];
 
-  attempts.forEach((attempt, index) => {
+  // Intentos enviados.
+  attempts.slice(0, maxAttempts).forEach((attempt, index) => {
     rows.push(
-      <div key={index}>{buildRow(attempt.guess, attempt.evaluation)}</div>,
+      <div key={`attempt-${index}`}>
+        {buildRow(attempt.guess, attempt.evaluation)}
+      </div>,
     );
   });
 
-  /* =================================
-     CURRENT GUESS
-  ================================= */
-
+  // Fila editable.
   if (!gameOver && attempts.length < maxAttempts) {
     rows.push(<div key="current">{buildRow(currentGuess)}</div>);
   }
 
-  /* =================================
-     EMPTY ROWS
-  ================================= */
+  // Filas vacías restantes.
+  const remainingRows = Math.max(
+    0,
+    maxAttempts - attempts.length - (gameOver ? 0 : 1),
+  );
 
-  const remainingRows = maxAttempts - attempts.length - (gameOver ? 0 : 1);
-
-  for (let i = 0; i < remainingRows; i++) {
-    rows.push(<div key={`empty-${i}`}>{buildRow()}</div>);
+  for (let index = 0; index < remainingRows; index++) {
+    rows.push(<div key={`empty-${index}`}>{buildRow()}</div>);
   }
 
   return (

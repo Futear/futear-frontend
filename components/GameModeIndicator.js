@@ -3,7 +3,13 @@
 import { Heart, Clock } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-export default function GameModeIndicator({ mode, state = {}, onTimeEnd }) {
+export default function GameModeIndicator({
+  mode,
+  lives,
+  startedAt,
+  timeLeft,
+  onTimeEnd,
+}) {
   const [now, setNow] = useState(Date.now());
 
   const timeEndCalledRef = useRef(false);
@@ -29,25 +35,14 @@ export default function GameModeIndicator({ mode, state = {}, onTimeEnd }) {
   const remaining = useMemo(() => {
     if (mode?.type !== "time") return null;
 
-    // Shirt game / reducers con timeLeft
-    if (typeof state?.timeLeft === "number") {
-      return Math.max(0, state.timeLeft);
-    }
-
-    // Team / Career games con startedAt
-    const startedAt = state?.startedAt;
-
     if (!startedAt) {
-      return mode?.baseValue ?? 60;
+      return mode.baseValue ?? 60;
     }
 
     const elapsed = Math.floor((now - startedAt) / 1000);
 
-    const total = mode?.baseValue ?? 60;
-
-    return Math.max(0, total - elapsed);
-  }, [mode, state, now]);
-
+    return Math.max(0, (mode.baseValue ?? 60) - elapsed);
+  }, [startedAt, now, mode]);
   /* =========================
      AUTO END
   ========================= */
@@ -75,10 +70,10 @@ export default function GameModeIndicator({ mode, state = {}, onTimeEnd }) {
 
   if (mode.type === "lives") {
     const totalLives = mode.baseValue ?? 3;
-    const currentLives = state?.lives ?? 0;
+    const currentLives = lives ?? 0;
 
     return (
-      <div className="flex items-center gap-.5 md:gap-2">
+      <div className="flex items-center gap-0.5 md:gap-2">
         {Array.from({ length: totalLives }).map((_, index) => {
           const active = index < currentLives;
 
@@ -111,11 +106,10 @@ export default function GameModeIndicator({ mode, state = {}, onTimeEnd }) {
     const safeRemaining = remaining ?? 0;
 
     const min = Math.floor(safeRemaining / 60);
-
     const sec = String(safeRemaining % 60).padStart(2, "0");
 
     return (
-      <div className="flex items-center gap-1 md:gap-2">
+      <div className="flex items-center gap-1 md:gap-2 text-[var(--panel-text)]">
         <Clock size={20} />
 
         <span className="text-lg md:text-xl font-bold">

@@ -5,7 +5,7 @@
   "context": "club",
   "entityId": "68429af7587b60bfbe49342b",
   "entityModel": "Club",
-  "enabled": false,
+  "enabled": true,
   "visibility": "public",
 
   "identity": {
@@ -18,18 +18,24 @@
       "logo": "/images/federations/afa.svg"
     }
   },
+
   "branding": {
     "logo": "/images/scopes/club/futcuervo/logo.png",
     "shield": "/images/scopes/club/futcuervo/shield.webp",
-    "favicon": "/images/scopes/club/futcuervo/logo.png"
+    "icons": {
+      "favicon": "/images/scopes/club/futcuervo/favicon.ico",
+      "favicon16": "/images/scopes/club/futcuervo/favicon-16x16.png",
+      "favicon32": "/images/scopes/club/futcuervo/favicon-32x32.png",
+      "apple": "/images/scopes/club/futcuervo/apple-touch-icon.png",
+      "icon192": "/images/scopes/club/futcuervo/android-chrome-192x192.png",
+      "icon512": "/images/scopes/club/futcuervo/android-chrome-512x512.png",
+      "manifest": "/images/scopes/club/futcuervo/site.webmanifest"
+    }
   },
+
   "scheduler": {
     "events": [],
     "fixedGames": [
-      {
-        "gameType": "career",
-        "order": 1
-      },
       {
         "gameType": "more-or-less-goals",
         "order": 2
@@ -47,10 +53,6 @@
         "order": 5
       },
       {
-        "gameType": "team-country",
-        "order": 6
-      },
-      {
         "gameType": "grid-clubs",
         "order": 7
       },
@@ -63,12 +65,8 @@
         "order": 9
       },
       {
-        "gameType": "top",
+        "gameType": "bingo",
         "order": 10
-      },
-      {
-        "gameType": "team-elite",
-        "order": 11
       }
     ],
     "rotating": {

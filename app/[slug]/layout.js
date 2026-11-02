@@ -6,8 +6,14 @@ export const dynamicParams = false;
 
 const SITE_URL = "https://futear.app";
 
-export function generateMetadata({ params }) {
-  const scope = getScopeBySlug(params.slug);
+/* =========================================================
+   METADATA
+========================================================= */
+
+export async function generateMetadata({ params }) {
+  const { slug } = await params;
+
+  const scope = getScopeBySlug(slug);
 
   if (!scope) {
     return {
@@ -105,9 +111,19 @@ export function generateMetadata({ params }) {
   };
 }
 
-export default function ScopeLayout({ children, params }) {
-  const scope = getScopeBySlug(params.slug);
+/* =========================================================
+   LAYOUT
+========================================================= */
 
+export default async function ScopeLayout({ children, params }) {
+  const { slug } = await params;
+
+  const scope = getScopeBySlug(slug);
+
+  /*
+   * Si no existe el scope dejamos que la página
+   * correspondiente maneje el notFound().
+   */
   if (!scope) {
     return children;
   }
@@ -115,6 +131,7 @@ export default function ScopeLayout({ children, params }) {
   return (
     <>
       <ThemeLoader slug={scope.slug} />
+
       <div
         data-scope={scope.slug}
         className="bg-[var(--background)] min-h-screen text-[var(--text)]"

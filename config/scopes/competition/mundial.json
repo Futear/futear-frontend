@@ -3,7 +3,7 @@
   "name": "FutMundial",
   "slug": "futmundial",
   "context": "competition",
-  "entityId": "68429af7587b60bfbe49342c",
+  "entityId": "6a107dd9cb50dee2e3de8b55",
   "entityModel": "Competition",
   "enabled": true,
   "visibility": "public",
@@ -71,7 +71,7 @@
     ],
 
     "rotating": {
-      "enabled": true,
+      "enabled": false,
       "poolId": "clubs",
       "gamesPerDay": 1,
       "startDate": "",

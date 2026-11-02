@@ -45,15 +45,20 @@
         {
           "type": "icon",
           "value": "Keyboard",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "20"
+          }
         },
-
         {
           "type": "icon",
           "value": "Flag",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "20"
+          }
         }
       ]
     }

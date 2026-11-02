@@ -1,11 +1,34 @@
 import { now } from "@/lib/date/now";
 
+/* =========================================
+   NORMALIZE
+========================================= */
+
 function normalize(str) {
-  return str
-    ?.normalize("NFD")
+  return String(str ?? "")
+    .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
+}
+
+/* =========================================
+   YEARS HELPERS
+========================================= */
+
+function getUniqueYears(years) {
+  return [
+    ...new Set(
+      (Array.isArray(years) ? years : [])
+        .filter(
+          (year) =>
+            year != null &&
+            String(year).trim() !== "" &&
+            Number.isFinite(Number(year)),
+        )
+        .map(String),
+    ),
+  ].sort((a, b) => Number(a) - Number(b));
 }
 
 /* =========================================
@@ -40,13 +63,11 @@ function buildSteps({ shirt, context, gameType, scopeSlug }) {
     });
   }
 
-  if (context !== "competition") {
-    if (shirt.badgeVariant) {
-      steps.push({
-        type: "badgeVariant",
-        label: "¿El escudo es oficial o alternativo?",
-      });
-    }
+  if (context !== "competition" && shirt.badgeVariant) {
+    steps.push({
+      type: "badgeVariant",
+      label: "¿El escudo es oficial o alternativo?",
+    });
   }
 
   if (shirt.brand) {
@@ -70,20 +91,28 @@ function buildSteps({ shirt, context, gameType, scopeSlug }) {
     });
   }
 
-  // =========================================
-  // FINAL STEP LOGIC (IMPORTANTE)
-  // =========================================
+  /* =========================================
+     FINAL STEP: YEARS / WORLD CUP
+  ========================================= */
 
-  if (shirt.yearsUsed?.length) {
+  const yearsUsed = getUniqueYears(shirt.yearsUsed);
+
+  if (yearsUsed.length > 0) {
     if (gameType === "shirt-mundial") {
       steps.push({
         type: "worldCup",
         label: "¿En qué Mundial se utilizó?",
       });
-    } else if (scopeSlug !== "futmundial") {
+    } else if (scopeSlug !== "futmudial" && scopeSlug !== "futmundial") {
+      const answerCount = yearsUsed.length;
+
       steps.push({
         type: "years",
-        label: "¿En qué año se utilizó?",
+        answerCount,
+        label:
+          answerCount === 1
+            ? "¿En qué año se utilizó? Seleccioná 1 año."
+            : `¿En qué años se utilizó? Seleccioná ${answerCount} años.`,
       });
     }
   }
@@ -92,7 +121,7 @@ function buildSteps({ shirt, context, gameType, scopeSlug }) {
 }
 
 /* =========================================
-   ANSWERS
+   ANSWER CHECK
 ========================================= */
 
 function isCorrect({ step, answer, shirt, state }) {
@@ -111,7 +140,10 @@ function isCorrect({ step, answer, shirt, state }) {
     }
 
     case "ownerSelect":
-      return state.selectedEntityId === shirt.owner?._id;
+      return Boolean(
+        state.selectedEntityId &&
+        String(state.selectedEntityId) === String(shirt.owner?._id),
+      );
 
     case "badgeVariant":
       return normalize(shirt.badgeVariant) === value;
@@ -120,20 +152,113 @@ function isCorrect({ step, answer, shirt, state }) {
       return normalize(shirt.brand) === value;
 
     case "sponsor":
-      return shirt.sponsors?.some((s) => normalize(s) === value);
+      return Boolean(
+        shirt.sponsors?.some((sponsor) => normalize(sponsor) === value),
+      );
 
     case "kitType":
       return normalize(shirt.type) === value;
 
-    case "years":
-      return shirt.yearsUsed?.some((y) => String(y) === String(answer));
+    case "years": {
+      const selectedYears = getUniqueYears(
+        Array.isArray(answer) ? answer : [answer],
+      );
+
+      const correctYears = getUniqueYears(shirt.yearsUsed);
+
+      if (
+        !Number.isInteger(step.answerCount) ||
+        step.answerCount < 1 ||
+        selectedYears.length !== step.answerCount ||
+        correctYears.length !== step.answerCount
+      ) {
+        return false;
+      }
+
+      return (
+        selectedYears.length === correctYears.length &&
+        selectedYears.every((year, index) => year === correctYears[index])
+      );
+    }
 
     case "worldCup":
-      return shirt.yearsUsed?.some((y) => String(y) === String(answer));
+      return Boolean(
+        shirt.yearsUsed?.some((year) => String(year) === String(answer)),
+      );
 
     default:
       return false;
   }
+}
+
+/* =========================================
+   HELPERS
+========================================= */
+
+function getSponsorAnswer(shirt) {
+  return (
+    shirt?.sponsors?.find(
+      (sponsor) => String(sponsor ?? "").trim().length > 0,
+    ) ?? ""
+  );
+}
+
+function advanceStep(state, answerRecord) {
+  const nextStep = state.currentStep + 1;
+
+  const answers = answerRecord
+    ? [...state.answers, answerRecord]
+    : state.answers;
+
+  const nextState = {
+    ...state,
+    currentStep: nextStep,
+    input: "",
+    selectedEntityId: null,
+    answers,
+    pendingSponsorReveal: false,
+    pendingSponsorAnswer: "",
+    sponsorRevealOfferedForStep: null,
+    awaitingSponsorContinue: false,
+    revealedSponsorAnswer: "",
+  };
+
+  if (nextStep >= state.steps.length) {
+    const finalState = {
+      ...nextState,
+      gameWon: true,
+      gameOver: true,
+    };
+
+    return {
+      phase: "END",
+      state: finalState,
+      result: {
+        win: true,
+        gameData: finalState,
+      },
+    };
+  }
+
+  return { state: nextState };
+}
+
+function finishGame(state, win = false, overrides = {}) {
+  const finalState = {
+    ...state,
+    ...overrides,
+    gameWon: win,
+    gameOver: true,
+  };
+
+  return {
+    phase: "END",
+    state: finalState,
+    result: {
+      win,
+      gameData: finalState,
+    },
+  };
 }
 
 /* =========================================
@@ -163,10 +288,20 @@ export const shirtLogic = {
         steps,
         input: "",
         selectedEntityId: null,
+
         mistakes: 0,
         lives: mode?.baseValue ?? 3,
         timeLeft: isTimeMode ? (mode?.baseValue ?? 180) : null,
+
         answers: [],
+
+        // Ayuda especial del paso de sponsor.
+        pendingSponsorReveal: false,
+        pendingSponsorAnswer: "",
+        sponsorRevealOfferedForStep: null,
+        awaitingSponsorContinue: false,
+        revealedSponsorAnswer: "",
+
         gameWon: false,
         gameOver: false,
         startedAt: now(),
@@ -175,55 +310,72 @@ export const shirtLogic = {
     };
   },
 
-  resolver: ({ action, state, mode }) => {
+  resolver: ({ action, state }) => {
     if (state.gameOver) return null;
 
     switch (action.type) {
-      case "TICK": {
-        if (mode?.type !== "time") return null;
+      /* =========================================
+         INPUT
+      ========================================= */
 
-        const next = (state.timeLeft || 0) - 1;
-
-        if (next <= 0) {
-          return {
-            phase: "END",
-            state: {
-              ...state,
-              timeLeft: 0,
-              gameOver: true,
-              gameWon: false,
-            },
-            result: {
-              win: false,
-              gameData: {
-                ...state,
-                timeLeft: 0,
-                gameOver: true,
-                gameWon: false,
-              },
-            },
-          };
+      case "SET_INPUT":
+        if (state.pendingSponsorReveal || state.awaitingSponsorContinue) {
+          return null;
         }
 
         return {
           state: {
             ...state,
-            timeLeft: next,
+            input: action.payload ?? "",
           },
         };
-      }
 
-      case "SET_INPUT":
+      case "SET_SELECTED_ENTITY":
+        if (state.pendingSponsorReveal || state.awaitingSponsorContinue) {
+          return null;
+        }
+
         return {
           state: {
             ...state,
-            input: action.payload,
+            selectedEntityId: action.payload ?? null,
           },
         };
 
+      /* =========================================
+         SUBMIT ANSWER
+      ========================================= */
+
       case "SUBMIT": {
+        if (state.pendingSponsorReveal || state.awaitingSponsorContinue) {
+          return null;
+        }
+
         const step = state.steps[state.currentStep];
+
         if (!step) return null;
+
+        // Validación definitiva de la cantidad seleccionada.
+        // No permite responder con una selección incompleta,
+        // con años duplicados ni con una cantidad excesiva.
+        if (step.type === "years") {
+          const selectedYears = getUniqueYears(
+            Array.isArray(state.input)
+              ? state.input
+              : state.input != null && state.input !== ""
+                ? [state.input]
+                : [],
+          );
+
+          if (
+            !Number.isInteger(step.answerCount) ||
+            step.answerCount < 1 ||
+            selectedYears.length !== step.answerCount ||
+            getUniqueYears(state.shirt?.yearsUsed).length !== step.answerCount
+          ) {
+            return null;
+          }
+        }
 
         const correct = isCorrect({
           step,
@@ -232,90 +384,181 @@ export const shirtLogic = {
           state,
         });
 
+        // Respuesta correcta: avanzar normalmente.
         if (correct) {
-          const nextStep = state.currentStep + 1;
-
-          const updatedAnswers = [
-            ...state.answers,
-            {
-              step: step.type,
-              correct: true,
-              answer: state.input,
-            },
-          ];
-
-          if (nextStep >= state.steps.length) {
-            return {
-              phase: "END",
-              state: {
-                ...state,
-                answers: updatedAnswers,
-                gameWon: true,
-                gameOver: true,
-              },
-              result: {
-                win: true,
-                gameData: {
-                  ...state,
-                  answers: updatedAnswers,
-                  gameWon: true,
-                  gameOver: true,
-                },
-              },
-            };
-          }
-
-          return {
-            state: {
-              ...state,
-              currentStep: nextStep,
-              input: "",
-              answers: updatedAnswers,
-            },
-          };
+          return advanceStep(state, {
+            step: step.type,
+            correct: true,
+            answer: state.input,
+          });
         }
 
-        const newLives = state.lives - 1;
+        // Toda respuesta incorrecta descuenta una vida.
+        const newLives = Math.max(0, state.lives - 1);
+        const newMistakes = (state.mistakes ?? 0) + 1;
 
+        const failedAnswer = {
+          step: step.type,
+          correct: false,
+          answer: state.input,
+        };
+
+        const updatedAnswers = [...state.answers, failedAnswer];
+
+        // Si se queda sin vidas, termina la partida.
         if (newLives <= 0) {
+          return finishGame(state, false, {
+            lives: 0,
+            mistakes: newMistakes,
+            answers: updatedAnswers,
+            input: "",
+            selectedEntityId: null,
+            pendingSponsorReveal: false,
+            pendingSponsorAnswer: "",
+            awaitingSponsorContinue: false,
+            revealedSponsorAnswer: "",
+          });
+        }
+
+        // Sponsor incorrecto: ofrece revelar o reintentar.
+        if (step.type === "sponsor") {
           return {
-            phase: "END",
             state: {
               ...state,
-              lives: 0,
-              gameWon: false,
-              gameOver: true,
-            },
-            result: {
-              win: false,
-              gameData: {
-                ...state,
-                lives: 0,
-                gameWon: false,
-                gameOver: true,
-              },
+              lives: newLives,
+              mistakes: newMistakes,
+              answers: updatedAnswers,
+
+              input: "",
+              selectedEntityId: null,
+
+              pendingSponsorReveal: true,
+              pendingSponsorAnswer: state.input,
+              sponsorRevealOfferedForStep: state.currentStep,
+
+              awaitingSponsorContinue: false,
+              revealedSponsorAnswer: "",
             },
           };
         }
 
+        // Resto de preguntas: comportamiento habitual.
         return {
           state: {
             ...state,
             lives: newLives,
+            mistakes: newMistakes,
+            answers: updatedAnswers,
             input: "",
+            selectedEntityId: null,
           },
         };
       }
 
-      case "SET_SELECTED_ENTITY":
+      /* =========================================
+         SPONSOR: REVEAL ANSWER
+      ========================================= */
+
+      case "REVEAL_SPONSOR": {
+        const step = state.steps[state.currentStep];
+
+        if (step?.type !== "sponsor" || !state.pendingSponsorReveal) {
+          return null;
+        }
+
+        const sponsorAnswer = getSponsorAnswer(state.shirt);
+
+        if (!sponsorAnswer) {
+          return {
+            state: {
+              ...state,
+              pendingSponsorReveal: false,
+              pendingSponsorAnswer: "",
+              input: "",
+              selectedEntityId: null,
+            },
+          };
+        }
+
         return {
           state: {
             ...state,
-            selectedEntityId: action.payload,
+            pendingSponsorReveal: false,
+            awaitingSponsorContinue: true,
+            revealedSponsorAnswer: sponsorAnswer,
+            input: "",
+            selectedEntityId: null,
           },
         };
-    }
+      }
 
-    return null;
+      /* =========================================
+         SPONSOR: RETRY
+      ========================================= */
+
+      case "RETRY_SPONSOR": {
+        const step = state.steps[state.currentStep];
+
+        if (step?.type !== "sponsor" || !state.pendingSponsorReveal) {
+          return null;
+        }
+
+        // No devuelve la vida que ya perdió.
+        return {
+          state: {
+            ...state,
+            pendingSponsorReveal: false,
+            pendingSponsorAnswer: "",
+            input: "",
+            selectedEntityId: null,
+          },
+        };
+      }
+
+      /* =========================================
+         SPONSOR: CONTINUE AFTER REVEAL
+      ========================================= */
+
+      case "CONTINUE_AFTER_REVEAL": {
+        const step = state.steps[state.currentStep];
+
+        if (step?.type !== "sponsor" || !state.awaitingSponsorContinue) {
+          return null;
+        }
+
+        // Marca el último error de sponsor como revelado.
+        const answers = [...state.answers];
+
+        for (let i = answers.length - 1; i >= 0; i--) {
+          if (
+            answers[i].step === "sponsor" &&
+            answers[i].correct === false &&
+            !answers[i].revealed
+          ) {
+            answers[i] = {
+              ...answers[i],
+              revealed: true,
+              revealedAnswer: state.revealedSponsorAnswer,
+            };
+            break;
+          }
+        }
+
+        return advanceStep({
+          ...state,
+          answers,
+        });
+      }
+
+      /* =========================================
+         TIMER
+      ========================================= */
+
+      case "TIME_END":
+        return finishGame(state, false);
+
+      default:
+        return null;
+    }
   },
 };

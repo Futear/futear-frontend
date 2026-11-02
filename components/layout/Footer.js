@@ -52,7 +52,7 @@ function Footer({
 
   homeUrl = DEFAULT_HOME,
   socials = DEFAULT_SOCIALS,
-  showCuervo = true,
+  showCuervo = false,
 
   fanBase = "Fútbol",
   fanBasePrimaryColor = "var(--primary)",

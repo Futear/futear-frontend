@@ -4,7 +4,13 @@
   "logic": "grid",
   "entityType": "clubs",
   "active": true,
-  "needsContent": false,
+
+  "content": {
+    "enabled": true,
+    "source": "generated",
+    "scopes": ["global"]
+  },
+
   "datasets": ["players"],
 
   "modes": [
@@ -48,15 +54,20 @@
         {
           "type": "icon",
           "value": "Grid3X3",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
         },
-
         {
           "type": "icon",
           "value": "Shield",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
         }
       ]
     }

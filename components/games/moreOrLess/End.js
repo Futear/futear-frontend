@@ -1,18 +1,16 @@
 "use client";
 
 import { ChevronUp, ChevronDown } from "lucide-react";
-
 import EndScreen from "@/components/screens/EndScreen";
 import { getPlayerStatValue } from "@/hooks/game-logic/moreOrLess/helpers";
 
-/* =========================
-   HELPERS
-========================= */
+// =========================
+// HELPERS
+// =========================
 
 function formatTime(t = 0) {
   const min = Math.floor(t / 60);
   const sec = String(t % 60).padStart(2, "0");
-
   return `${min}:${sec}`;
 }
 
@@ -21,122 +19,56 @@ function getPlayerName(player) {
 }
 
 function getPlayerImage(player) {
-  if (!player) {
-    return "/placeholder.svg";
+  if (!player) return null;
+
+  // Imagen de acción directa
+  if (player.actionImage) {
+    return player.actionImage;
   }
 
-  let leftImageVariant = "";
-  let rightImageVariant = "";
-  let image;
-  /* =========================
-     DIRECT
-  ========================= */
-
-  if (player?.actionImage) {
-    leftImageVariant = "action";
-    rightImageVariant = "action";
-    image = player.actionImage;
-    return {
-      leftImageVariant,
-      rightImageVariant,
-      image,
-    };
+  // Imagen de acción dentro de stats como objeto
+  if (player.stats?.actionImage) {
+    return player.stats.actionImage;
   }
 
-  /* =========================
-     OBJECT STATS
-  ========================= */
-
-  if (player?.stats?.actionImage) {
-    leftImageVariant = "action";
-    rightImageVariant = "action";
-    image = player.stats.actionImage;
-    return {
-      leftImageVariant,
-      rightImageVariant,
-      image,
-    };
-  }
-
-  /* =========================
-     ARRAY STATS
-  ========================= */
-
-  if (Array.isArray(player?.stats)) {
-    const statWithImage = player.stats.find((s) => s?.actionImage);
+  // Imagen de acción dentro de stats como array
+  if (Array.isArray(player.stats)) {
+    const statWithImage = player.stats.find((stat) => stat?.actionImage);
 
     if (statWithImage?.actionImage) {
-      leftImageVariant = "action";
-      rightImageVariant = "action";
-      image = statWithImage.actionImage;
-      return {
-        leftImageVariant,
-        rightImageVariant,
-        image,
-      };
+      return statWithImage.actionImage;
     }
   }
 
-  /* =========================
-     clubStats OBJECT
-  ========================= */
-
-  if (player?.clubStats && typeof player.clubStats === "object") {
+  // Imagen de acción dentro de clubStats como objeto
+  if (player.clubStats && typeof player.clubStats === "object") {
     const statWithImage = Object.values(player.clubStats).find(
-      (s) => s?.actionImage,
+      (stat) => stat?.actionImage,
     );
 
     if (statWithImage?.actionImage) {
-      leftImageVariant = "action";
-      rightImageVariant = "action";
-      image = statWithImage.actionImage;
-      return {
-        leftImageVariant,
-        rightImageVariant,
-        image,
-      };
+      return statWithImage.actionImage;
     }
   }
 
-  /* =========================
-     clubsStats ARRAY
-  ========================= */
-
-  if (Array.isArray(player?.clubsStats)) {
-    const statWithImage = player.clubsStats.find((s) => s?.actionImage);
+  // Imagen de acción dentro de clubsStats como array
+  if (Array.isArray(player.clubsStats)) {
+    const statWithImage = player.clubsStats.find((stat) => stat?.actionImage);
 
     if (statWithImage?.actionImage) {
-      leftImageVariant = "action";
-      rightImageVariant = "action";
-      image = statWithImage.actionImage;
-      return {
-        leftImageVariant,
-        rightImageVariant,
-        image,
-      };
+      return statWithImage.actionImage;
     }
   }
 
-  leftImageVariant = "profile";
-  rightImageVariant = "profile";
-  image = player?.profileImage || "/placeholder.svg";
-
-  return {
-    leftImageVariant,
-    rightImageVariant,
-    image,
-  };
+  // No utilizar profileImage como fallback
+  return null;
 }
 
-/* =========================
-   STAT CONFIG
-========================= */
+// =========================
+// STAT CONFIG
+// =========================
 
 function getStatConfig(gameType, context) {
-  /* =========================
-     CONTEXT FIRST
-  ========================= */
-
   if (context?.statConfig?.key) {
     const key = context.statConfig.key;
 
@@ -145,10 +77,6 @@ function getStatConfig(gameType, context) {
       label: key === "appearances" ? "partidos" : "goles",
     };
   }
-
-  /* =========================
-     FALLBACK GAME TYPE
-  ========================= */
 
   const isMatchesGame =
     gameType?.includes("matches") || gameType?.includes("appearances");
@@ -159,73 +87,53 @@ function getStatConfig(gameType, context) {
   };
 }
 
-/* =========================
-   END
-========================= */
+// =========================
+// END
+// =========================
 
 export function End({ result, state, context, homeUrl, gameType }) {
   if (!state) {
     return null;
   }
 
-  /* =========================
-     STAT CONFIG
-  ========================= */
-
   const statConfig = getStatConfig(gameType, context);
-
   const statKey = statConfig.key;
-
   const statLabel = statConfig.label;
 
-  /* =========================
-     PLAYERS
-  ========================= */
-
   const leftPlayer = state.currentPlayer;
-
   const rightPlayer = state.nextPlayer;
 
-  /* =========================
-     VALUES
-  ========================= */
-
   const leftValue = getPlayerStatValue(leftPlayer, statKey);
-
   const rightValue = getPlayerStatValue(rightPlayer, statKey);
 
-  /* =========================
-     RESULT
-  ========================= */
-
   const lastGuess = state.pendingResult?.guess;
-
   const guessedHigher = lastGuess === "higher";
 
   const selectedButtonWasCorrect = guessedHigher
     ? rightValue >= leftValue
     : rightValue <= leftValue;
 
+  const leftImage = getPlayerImage(leftPlayer);
+  const rightImage = getPlayerImage(rightPlayer);
+
   return (
     <EndScreen
       result={result}
       homeUrl={homeUrl}
+      mobilePanelHeight={0}
       stats={[
         {
           label: "Puntaje",
           value: state.score || 0,
         },
-
         {
           label: "Racha",
           value: state.streak || 0,
         },
-
         {
           label: "Errores",
           value: state.errors || 0,
         },
-
         {
           label: "Tiempo",
           value: formatTime(state.duration || 0),
@@ -240,28 +148,22 @@ export function End({ result, state, context, homeUrl, gameType }) {
             color: "var(--mol-text)",
           }}
         >
-          {/* =========================
-              PLAYERS
-          ========================= */}
-
+          {/* JUGADORES */}
           <div className="flex gap-2 sm:gap-4 justify-center">
-            {/* LEFT */}
-
+            {/* JUGADOR IZQUIERDO */}
             <div className="flex-1 flex flex-col items-center min-w-0">
-              <div className="w-full max-w-[140px] sm:max-w-[200px] aspect-[16/11] rounded-lg overflow-hidden mb-1 flex-shrink-0">
-                <img
-                  src={getPlayerImage(leftPlayer).image}
-                  alt={getPlayerName(leftPlayer)}
-                  width={200}
-                  height={120}
-                  className={`w-full h-full ${
-                    getPlayerImage(leftPlayer).leftImageVariant === "profile"
-                      ? "object-contain bg-black/10"
-                      : "object-cover"
-                  }`}
-                  loading="lazy"
-                  decoding="async"
-                />
+              <div className="relative w-full max-w-[140px] sm:max-w-[200px] aspect-[16/11] rounded-lg overflow-hidden mb-1 flex-shrink-0">
+                {leftImage && (
+                  <img
+                    src={leftImage}
+                    alt={getPlayerName(leftPlayer)}
+                    width={200}
+                    height={120}
+                    className="absolute inset-0 w-full h-full object-cover object-top"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                )}
               </div>
 
               <div className="text-center w-full">
@@ -275,23 +177,20 @@ export function End({ result, state, context, homeUrl, gameType }) {
               </div>
             </div>
 
-            {/* RIGHT */}
-
+            {/* JUGADOR DERECHO */}
             <div className="flex-1 flex flex-col items-center min-w-0">
-              <div className="w-full max-w-[140px] sm:max-w-[200px] aspect-[16/11] rounded-lg overflow-hidden mb-1 flex-shrink-0">
-                <img
-                  src={getPlayerImage(rightPlayer).image}
-                  alt={getPlayerName(rightPlayer)}
-                  width={200}
-                  height={120}
-                  className={`w-full h-full ${
-                    getPlayerImage(rightPlayer).rightImageVariant === "profile"
-                      ? "object-contain bg-black/10"
-                      : "object-cover"
-                  }`}
-                  loading="lazy"
-                  decoding="async"
-                />
+              <div className="relative w-full max-w-[140px] sm:max-w-[200px] aspect-[16/11] rounded-lg overflow-hidden mb-1 flex-shrink-0">
+                {rightImage && (
+                  <img
+                    src={rightImage}
+                    alt={getPlayerName(rightPlayer)}
+                    width={200}
+                    height={120}
+                    className="absolute inset-0 w-full h-full object-cover object-top"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                )}
               </div>
 
               <div className="text-center w-full">
@@ -306,10 +205,7 @@ export function End({ result, state, context, homeUrl, gameType }) {
             </div>
           </div>
 
-          {/* =========================
-              RESULT BUTTONS
-          ========================= */}
-
+          {/* BOTONES DE RESULTADO */}
           <div className="flex gap-2 mt-4">
             <button
               className={`flex-1 py-2 px-4 rounded-lg font-bold text-sm flex items-center justify-center gap-2 transition-colors ${
@@ -317,6 +213,7 @@ export function End({ result, state, context, homeUrl, gameType }) {
                   ? "bg-green-500 text-white"
                   : "bg-red-500 text-white"
               }`}
+              disabled
             >
               <ChevronUp className="h-4 w-4" />
               Más
@@ -328,6 +225,7 @@ export function End({ result, state, context, homeUrl, gameType }) {
                   ? "bg-green-500 text-white"
                   : "bg-red-500 text-white"
               }`}
+              disabled
             >
               <ChevronDown className="h-4 w-4" />
               Menos

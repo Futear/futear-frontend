@@ -10,11 +10,12 @@ export function GameGridServer({ games, scope, scopeSlug }) {
     <div className="w-full mx-auto">
       <div
         className="
-          grid
-          gap-6
-          justify-center
-          grid-cols-[repeat(auto-fit,minmax(220px,220px))]
-        "
+    grid
+    gap-4
+    grid-cols-2
+    xs:grid-cols-[repeat(auto-fit,minmax(220px,220px))]
+    justify-center
+  "
       >
         {games.map((game, index) => {
           if (game.source === "rotating") {

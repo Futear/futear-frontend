@@ -77,7 +77,11 @@ export const useGameContentStore = create(
           return null;
         }
 
-        return scope.data?.[gameType] || null;
+        if (scope.version !== getLocalDayKey()) {
+          return null;
+        }
+
+        return scope.data?.[gameType] ?? null;
       },
 
       clearScopeContents: (scopeKey) =>

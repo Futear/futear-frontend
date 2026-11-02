@@ -30,9 +30,19 @@ import {
   Repeat,
   Crown,
   ListOrdered,
+  Link,
+  Goal,
+  Swords,
+  Layers,
+  UsersRound,
+  CalendarClock,
+  GalleryVerticalEnd,
+  Handshake,
+  ShieldUser,
 } from "lucide-react";
 
 const iconMap = {
+  ShieldUser,
   CircleUserRound,
   Shirt,
   Trophy,
@@ -61,9 +71,23 @@ const iconMap = {
   Repeat,
   Crown,
   ListOrdered,
+  Link,
+  Goal,
+  Swords,
+  Layers,
+  UsersRound,
+  CalendarClock,
+  GalleryVerticalEnd,
+  Handshake,
+  User,
 };
 
 export function GameIcon({ name, size = 20, className = "" }) {
   const Icon = iconMap[name] ?? HelpCircle;
-  return <Icon size={size} className={className} />;
+
+  if (className) {
+    return <Icon className={className} />;
+  }
+
+  return <Icon size={size} />;
 }

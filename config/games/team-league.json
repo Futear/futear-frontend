@@ -4,7 +4,11 @@
   "logic": "teamBuilder",
   "entityType": "team",
   "active": true,
-  "needsContent": false,
+  "content": {
+    "enabled": false,
+    "source": "",
+    "scopes": []
+  },
   "datasets": ["players", "coaches"],
 
   "modes": [
@@ -44,14 +48,20 @@
         {
           "type": "image",
           "value": "/images/formacion.png",
-          "className": "w-28 h-28",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "20",
+            "desktop": "28"
+          }
         },
         {
           "type": "icon",
           "value": "Trophy",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
         }
       ]
     }

@@ -52,15 +52,20 @@
         {
           "type": "icon",
           "value": "ArrowUpDown",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "20"
+          }
         },
-
         {
           "type": "icon",
           "value": "Shirt",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "20"
+          }
         }
       ]
     }

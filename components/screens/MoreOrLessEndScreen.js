@@ -29,7 +29,7 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
       leftStat: leftPlayer?.[statField] ?? 0,
       rightStat: rightPlayer?.[statField] ?? 0,
     }),
-    [leftPlayer, rightPlayer, statField]
+    [leftPlayer, rightPlayer, statField],
   );
 
   // Memo para lógica de respuesta incorrecta
@@ -45,8 +45,9 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
   const gameDataFiltered = useMemo(() => {
     if (!gameData) return {};
     const excluded = new Set(["jugadores", "lastGuess"]);
+
     return Object.fromEntries(
-      Object.entries(gameData).filter(([key]) => !excluded.has(key))
+      Object.entries(gameData).filter(([key]) => !excluded.has(key)),
     );
   }, [gameData]);
 
@@ -63,7 +64,7 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
       mediaContent={
         <div className="bg-white dark:bg-gray-800 rounded-xl p-2 sm:p-4 shadow-lg w-full max-w-md mx-4 lg:mx-0">
           <div className="flex gap-2 sm:gap-4 justify-center">
-            {/* Jugador Izquierdo */}
+            {/* Jugador izquierdo */}
             <PlayerSide
               player={leftPlayer}
               stat={leftStat}
@@ -71,7 +72,7 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
               getDisplayName={getDisplayName}
             />
 
-            {/* Jugador Derecho */}
+            {/* Jugador derecho */}
             <PlayerSide
               player={rightPlayer}
               stat={rightStat}
@@ -87,6 +88,7 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
               icon={<ChevronUp className="h-4 w-4" />}
               active={!showWrongMore}
             />
+
             <ResultButton
               label="Menos"
               icon={<ChevronDown className="h-4 w-4" />}
@@ -99,26 +101,29 @@ const MoreOrLessEndScreen = memo(function MoreOrLessEndScreen({
   );
 });
 
-// --- COMPONENTES AUXILIARES MÁS LIVIANOS ---
+// --- COMPONENTES AUXILIARES ---
 
 function PlayerSide({ player, stat, label, getDisplayName }) {
   return (
-    <div className="flex-1 flex flex-col items-center">
-      <div className="w-full h-full rounded-lg overflow-hidden mb-1">
+    <div className="flex-1 min-w-0 flex flex-col items-center">
+      <div className="relative w-full aspect-square rounded-lg overflow-hidden mb-1">
         <img
           src={player?.actionImage || "/placeholder.svg?height=112&width=112"}
           alt={getDisplayName(player)}
-          className="w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{ objectPosition: "center top" }}
           width={112}
           height={112}
           loading="lazy"
           decoding="async"
         />
       </div>
-      <div className="text-center">
+
+      <div className="w-full text-center">
         <h3 className="font-bold text-sm sm:text-base text-[var(--azul)] dark:text-[var(--blanco)] truncate">
           {getDisplayName(player)}
         </h3>
+
         <p className="text-base sm:text-lg font-bold text-[var(--azul)] dark:text-[var(--blanco)]">
           {stat} {label}
         </p>

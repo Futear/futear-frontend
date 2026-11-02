@@ -51,14 +51,20 @@
         {
           "type": "image",
           "value": "/images/formacion.png",
-          "className": "w-28 h-28",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "28"
+          }
         },
         {
           "type": "icon",
           "value": "Gem",
-          "className": "w-14 h-14",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
         }
       ]
     }

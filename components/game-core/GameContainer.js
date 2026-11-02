@@ -1,407 +1,220 @@
 "use client";
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
-import { useGameFlow } from "@/hooks/core/useGameFlow";
+
+import { useEffect, useMemo, useState } from "react";
+
 import { useGameModes } from "@/hooks/core/useGameModes";
-import { useGameLogic } from "@/hooks/core/useGameLogic";
-import { getGameLogic } from "@/lib/gameLogicRegistry";
 import { loadGameEngine } from "@/lib/loadGameEngine";
-import { useGameDatasets } from "@/hooks/useGameDatasets";
-import { useGameDatasetStore } from "@/stores/gameDatasetStore";
+
 import { useGameContentStore } from "@/stores/gameContentStore";
 import { useGameProgressStore } from "@/stores/gameProgressStore";
-import { useAllPlayers } from "@/hooks/useAllPlayers";
-import { useAllCoaches } from "@/hooks/useAllCoaches";
+
 import LoadingScreen from "@/components/screens/LoadingScreen";
 import StartScreen from "@/components/screens/StartScreen";
-import { gameUsesContent } from "@/lib/gameContent";
-import { getLocalDayKey, getYesterdayKey } from "@/lib/date/dayKey";
 
-/* ================= HELPERS ================= */
+import { getLocalDayKey } from "@/lib/date/dayKey";
 
-function buildScopeKey(context, scopeId) {
-  if (context === "global") {
-    return "global";
-  }
-  if (!context || !scopeId) {
-    return null;
-  }
-  return `${context}:${scopeId}`;
+import { useGameSession } from "@/hooks/core/useGameSession";
+import { useGameResources } from "@/hooks/core/useGameResources";
+import { useGameContents } from "@/hooks/core/useGameContents";
+
+import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
+
+import {
+  fetchGlobalPlayers,
+  fetchGlobalCoaches,
+} from "@/lib/fetchSearchGlobal";
+
+/* =========================================================
+   LOCKED ROTATING GAME
+========================================================= */
+
+function LockedRotatingGame({ gameDefinition, todayGame, homeUrl }) {
+  const title =
+    gameDefinition?.presentation?.title ||
+    gameDefinition?.gameType ||
+    "Este juego";
+
+  const todayTitle =
+    todayGame?.presentation?.title || todayGame?.gameType || "otro juego";
+
+  return (
+    <div className="flex min-h-full items-center justify-center p-6">
+      <div className="w-full max-w-md text-center">
+        <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-8 shadow-xl">
+          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 text-3xl">
+            🔒
+          </div>
+
+          <h1 className="text-xl font-bold">{title}</h1>
+
+          <p className="mt-3 text-sm text-muted-foreground">
+            Este juego forma parte de la rotación diaria, pero hoy no está
+            disponible.
+          </p>
+
+          <p className="mt-4 text-sm">
+            Hoy toca <span className="font-semibold">{todayTitle}</span>.
+          </p>
+
+          <p className="mt-2 text-xs text-muted-foreground">
+            Volvé mañana para jugar este desafío.
+          </p>
+
+          {homeUrl ? (
+            <a
+              href={homeUrl}
+              className="mt-6 inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+            >
+              Volver a los juegos
+            </a>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
-/* ================= NORMALIZERS ================= */
+/* =========================================================
+   GAME RUNTIME
+========================================================= */
 
-function normalizeGlobalPlayers(players) {
-  if (!Array.isArray(players)) {
-    return [];
-  }
-  return players.map((p) => ({
-    _id: p._id,
-    fullName: p.fullName,
-    shortName: p.shortName || p.fullName,
-    profileImage: p.profileImage || null,
-    positions: p.positions || [],
-    leagues: p.stats?.map((s) => s.leagueId).filter(Boolean) || [],
-  }));
-}
-
-/* ================= MAIN ================= */
-
-export default function GameContainer(props) {
-  const { gameDefinition, groupKey, scope, context, homeUrl } = props;
+function GameRuntime(props) {
+  const { gameDefinition, allScopeGames, groupKey, scope, context, homeUrl } =
+    props;
 
   /* ================= SCOPE ================= */
 
   const datasetScopeId = context === "global" ? null : scope?.entityId || null;
-  const contentScopeId = context === "global" ? null : scope?._id || null;
-  const datasetScopeKey = buildScopeKey(context, datasetScopeId);
-  const contentScopeKey = buildScopeKey(context, contentScopeId);
 
-  /* ================= MOUNT ================= */
+  /* =========================================================
+     SEARCH
+  ========================================================= */
 
-  const [mounted, setMounted] = useState(false);
-  const [logicDefinition, setLogicDefinition] = useState(null);
-  const [logicLoaded, setLogicLoaded] = useState(false);
-  const [logicError, setLogicError] = useState(null);
+  /*
+   * IMPORTANTE:
+   *
+   * CLUB:
+   *   autocomplete utiliza exclusivamente el dataset local.
+   *
+   * GLOBAL / COMPETITION / OTROS:
+   *   autocomplete NO utiliza el dataset local.
+   *   Busca exclusivamente mediante Worker/API.
+   *
+   * Esto evita que, por ejemplo, una búsqueda global de
+   * "Rodri" termine mostrando Rodríguez de San Lorenzo
+   * simplemente porque existe en cachedPlayers.
+   */
+  const useGlobalSearch = context !== "club";
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  /* ================= DATASETS ================= */
 
-  /* ================= REQUIRED DATASETS ================= */
-
-  const requiredDatasets = useMemo(() => {
-    return gameDefinition.datasets || [];
-  }, [gameDefinition.datasets]);
-  const needsPlayers = requiredDatasets.includes("players");
-  const needsCoaches = requiredDatasets.includes("coaches");
-
-  /* ================= GLOBAL PLAYERS ================= */
-
-  const { players: rawGlobalPlayers, loaded: globalLoaded } = useAllPlayers();
-  const globalPlayers = useMemo(() => {
-    if (!needsPlayers || context !== "global") {
-      return [];
-    }
-    return normalizeGlobalPlayers(rawGlobalPlayers);
-  }, [rawGlobalPlayers, needsPlayers, context]);
-
-  /* ================= GLOBAL COACHES ================= */
-
-  const { coaches: rawGlobalCoaches, loaded: globalCoachesLoaded } =
-    useAllCoaches();
-  const globalCoaches = useMemo(() => {
-    if (!needsCoaches || context !== "global") {
-      return [];
-    }
-    return rawGlobalCoaches;
-  }, [rawGlobalCoaches, needsCoaches, context]);
-
-  /* ================= DATASET STORE ================= */
-
-  const clubsLoaded = useGameDatasetStore((s) => s.clubsLoaded);
-  const competitionsLoaded = useGameDatasetStore((s) => s.competitionsLoaded);
-  const nationalTeamsLoaded = useGameDatasetStore((s) => s.nationalTeamsLoaded);
-  const scopedPlayers = useGameDatasetStore(
-    (s) => s.playersByScope[datasetScopeKey],
-  );
-  const scopedCoaches = useGameDatasetStore(
-    (s) => s.coachesByScope[datasetScopeKey],
-  );
-  const clubs = useGameDatasetStore((s) => s.clubs);
-  const competitions = useGameDatasetStore((s) => s.competitions);
-  const nationalTeams = useGameDatasetStore((s) => s.nationalTeams);
-
-  /* ================= FINAL DATA SOURCES ================= */
-
-  const players = context === "global" ? globalPlayers : scopedPlayers;
-  const coaches = context === "global" ? globalCoaches : scopedCoaches;
-
-  /* ================= DATASET LOADER ================= */
-
-  useGameDatasets({
-    datasets: requiredDatasets,
-    context,
-    entityId: datasetScopeId,
-  });
-
-  /* ================= DATASETS READY ================= */
-
-  const datasetsReady = useMemo(() => {
-    /* ============================= GLOBAL BASE ============================= */
-    if (!clubsLoaded || !competitionsLoaded || !nationalTeamsLoaded) {
-      return false;
-    }
-    /* ============================= PLAYERS ============================= */
-    if (needsPlayers) {
-      if (context === "global") {
-        if (!globalLoaded || !Array.isArray(players)) {
-          return false;
-        }
-      } else {
-        if (!Array.isArray(players)) {
-          return false;
-        }
-      }
-    }
-    /* ============================= COACHES ============================= */
-    if (needsCoaches) {
-      if (context === "global") {
-        if (!globalCoachesLoaded || !Array.isArray(coaches)) {
-          return false;
-        }
-      } else {
-        if (!Array.isArray(coaches)) {
-          return false;
-        }
-      }
-    }
-    return true;
-  }, [
-    clubsLoaded,
-    competitionsLoaded,
-    nationalTeamsLoaded,
-    needsPlayers,
-    needsCoaches,
+  const {
+    ready: datasetsReady,
     players,
     coaches,
+    clubs,
+    competitions,
+    nationalTeams,
+  } = useGameResources({
+    gameDefinition,
     context,
-    globalLoaded,
-    globalCoachesLoaded,
-  ]);
-
-  /* ================= CONTENT STORE ================= */
-
-  const contentHydrated = useGameContentStore((s) => s.hydrated);
-  const getContentForGame = useGameContentStore((s) => s.getContentForGame);
+    datasetScopeId,
+  });
 
   /* ================= CONTENT ================= */
 
-  const usesContent = gameUsesContent(gameDefinition, context);
+  const contentHydrated = useGameContentStore((s) => s.hydrated);
 
-  const content =
-    contentHydrated && contentScopeKey && usesContent
-      ? getContentForGame(contentScopeKey, gameDefinition.gameType)
-      : null;
+  const { ready: contentReady, content } = useGameContents({
+    gameDefinition,
+    context,
+    scope,
+    games: allScopeGames,
+  });
 
   /* ================= PROGRESS ================= */
-  const hydrated = useGameProgressStore((s) => s.hydrated);
-  // const getProgress = useGameProgressStore((s) => s.getProgress);
-  const upsertGameProgress = useGameProgressStore((s) => s.upsertGameProgress);
-  const progress = useGameProgressStore((s) => s.progress[groupKey]);
-  const today = getLocalDayKey();
 
-  const isTodayProgress = progress?.lastPlayedDay === today;
+  const hydrated = useGameProgressStore((s) => s.hydrated);
+
+  const upsertGameProgress = useGameProgressStore((s) => s.upsertGameProgress);
+
+  const progress = useGameProgressStore((s) => s.progress[groupKey]);
+
+  console.log("CURRENT PROGRESS", progress);
+
+  const localDayKey = getLocalDayKey();
+
+  const isTodayProgress = progress?.lastPlayedDay === localDayKey;
+
   const isModeLocked =
     isTodayProgress &&
     (progress?.status === "playing" || progress?.status === "finished");
 
   /* ================= MODES ================= */
 
-  const lockedMode =
-    isTodayProgress &&
-    (progress?.status === "playing" || progress?.status === "finished")
-      ? progress?.mode
-      : null;
-  const { selectedMode, setMode, modeConfig, modesHydrated } = useGameModes(
-    gameDefinition,
-    lockedMode,
-  );
+  const { selectedMode, setMode, modesHydrated } = useGameModes(gameDefinition);
+
+  const modeConfig = useMemo(() => {
+    return gameDefinition?.modes?.find((m) => m.key === selectedMode) ?? null;
+  }, [gameDefinition, selectedMode]);
+
+  console.log("MODE CONFIG", modeConfig);
 
   /* ================= READY ================= */
 
-  const isReady =
-    modesHydrated &&
-    datasetsReady &&
-    logicLoaded &&
-    (!usesContent || !!content);
+  const isReady = modesHydrated && datasetsReady && contentReady;
 
-  /* ================= DEBUG ================= */
+  /* ================= SESSION ================= */
 
-  // console.group("🧠 GameContainer DATA");
-  // console.log("context:", context);
-  // console.log("datasetScopeKey:", datasetScopeKey);
-  // console.log("contentScopeKey:", contentScopeKey);
-  // console.log("requiredDatasets:", requiredDatasets);
-  // console.log("needsPlayers:", needsPlayers);
-  // console.log("needsCoaches:", needsCoaches);
-  // console.log("players:", players?.length);
-  // console.log("coaches:", coaches?.length);
-  // console.log("clubs:", clubs?.length);
-  // console.log("competitions:", competitions?.length);
-  // console.log("nationalTeams:", nationalTeams?.length);
-  // console.log("datasetsReady:", datasetsReady);
-  // console.log("hasContent:", !!content);
-  // console.log("isReady:", isReady);
-  // console.groupEnd();
+  const session = useGameSession({
+    flow: {
+      gameDefinition,
+      progress,
+    },
 
-  /* ================= FLOW ================= */
+    logic: {
+      datasets: {
+        players,
+        clubs,
+        competitions,
+        nationalTeams,
+        coaches,
+        scopeId: datasetScopeId,
+        context,
+      },
 
-  const flow = useGameFlow({
-    gameDefinition,
-    progress,
-  });
+      content,
 
-  /* ================= LOGIC ================= */
+      mode: modeConfig,
 
-  useEffect(() => {
-    let cancelled = false;
+      gameDefinition,
 
-    async function loadLogic() {
-      try {
-        setLogicDefinition(null);
-        setLogicLoaded(false);
-        setLogicError(null);
+      scope,
 
-        const logic = await getGameLogic(gameDefinition.logic);
-
-        if (!cancelled) {
-          setLogicDefinition(logic);
-          setLogicLoaded(true);
-        }
-      } catch (error) {
-        console.error(`Error cargando lógica "${gameDefinition.logic}"`, error);
-
-        if (!cancelled) {
-          setLogicError(error);
-          setLogicLoaded(true); // evita loading infinito
-        }
-      }
-    }
-
-    loadLogic();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [gameDefinition.logic]);
-
-  const lastSavedRef = useRef(null);
-
-  const handleUpdate = useCallback(
-    (state) => {
-      const signature = JSON.stringify({
-        step: state.step,
-        turn: state.turn,
-        score: state.score,
-      });
-
-      if (lastSavedRef.current === signature) return;
-
-      lastSavedRef.current = signature;
-
-      upsertGameProgress({
+      persistence: {
         groupKey,
         scopeId: datasetScopeId,
-        status: "playing",
-        mode: modeConfig,
-        win: null,
-        startedAt: state.startedAt ?? null,
-        gameData: state,
-      });
+        upsertGameProgress,
+      },
     },
-    [upsertGameProgress, groupKey, datasetScopeId, modeConfig],
-  );
 
-  const endedRef = useRef(false);
-  const [endResult, setEndResult] = useState(null);
-  const [endState, setEndState] = useState(null);
-
-  const handleEnd = useCallback(
-    (result, finalState) => {
-      if (endedRef.current) return;
-
-      endedRef.current = true;
-
-      setEndResult(result);
-      setEndState(finalState);
-
-      upsertGameProgress({
-        groupKey,
-        scopeId: datasetScopeId,
-        status: "finished",
-        mode: modeConfig,
-        win: result?.win ?? false,
-        gameData: finalState,
-      });
-
-      flow.finishGame();
+    restore: {
+      enabled: true,
+      progress,
+      groupKey,
+      isReady,
+      modesHydrated,
     },
-    [upsertGameProgress, groupKey, datasetScopeId, modeConfig, flow],
-  );
-
-  const shouldRestoreGame =
-    progress &&
-    progress.lastPlayedDay === getLocalDayKey() &&
-    progress.status === "playing";
-
-  console.log({
-    today: getLocalDayKey(),
-    progressDay: progress?.lastPlayedDay,
-    status: progress?.status,
-    gameData: !!progress?.gameData,
   });
 
-  console.log("RESTORE?", shouldRestoreGame);
-
-  const game = useGameLogic({
-    definition: logicDefinition,
-    datasets: {
-      players,
-      clubs,
-      competitions,
-      nationalTeams,
-      coaches,
-      scopeId: datasetScopeId,
-      context,
-    },
-    content,
-    mode: modeConfig,
-    gameDefinition,
-    scope,
-    initialState: shouldRestoreGame ? progress.gameData : null,
-    onUpdate: handleUpdate,
-    onEnd: handleEnd,
-  });
+  const { bootstrapping, flow, game, endResult, endState, logicError } =
+    session;
 
   /* ================= ENGINE ================= */
 
   const Engine = useMemo(() => {
     return loadGameEngine(gameDefinition.engine);
   }, [gameDefinition.engine]);
-
-  /* ================= RESTORE ================= */
-
-  const restoredGameKeyRef = useRef(null);
-  useEffect(() => {
-    if (!isReady) return;
-    if (!game.ready) return;
-    if (!modesHydrated) return;
-    if (!progress) return;
-
-    const isTodayProgress = progress.lastPlayedDay === getLocalDayKey();
-
-    if (!isTodayProgress) {
-      return;
-    }
-
-    const restoreKey = `${groupKey}-${progress?.status}-${progress?.startedAt}`;
-
-    if (restoredGameKeyRef.current === restoreKey) {
-      return;
-    }
-
-    if (progress.status === "playing") {
-      game.start(lockedMode);
-      flow.startGame();
-      restoredGameKeyRef.current = restoreKey;
-      return;
-    }
-
-    if (progress.status === "finished") {
-      flow.finishGame();
-      restoredGameKeyRef.current = restoreKey;
-    }
-  }, [isReady, game.ready, modesHydrated, progress, groupKey, lockedMode]);
 
   /* ================= RENDER ================= */
 
@@ -411,7 +224,7 @@ export default function GameContainer(props) {
         <div className="text-center">
           <h2 className="text-lg font-semibold">Error cargando juego</h2>
 
-          <p className="text-muted-foreground mt-2">
+          <p className="mt-2 text-muted-foreground">
             No se pudo cargar la lógica {gameDefinition.logic}.
           </p>
         </div>
@@ -419,30 +232,32 @@ export default function GameContainer(props) {
     );
   }
 
-  if (!mounted) {
-    return null;
-  }
   if (!contentHydrated) {
     return <LoadingScreen message="Cargando..." />;
   }
+
   if (!isReady || !hydrated) {
+    return <LoadingScreen message="Cargando..." />;
+  }
+
+  if (bootstrapping) {
+    return <LoadingScreen message="Restaurando partida..." />;
+  }
+
+  if (flow.screen === "loading") {
     return <LoadingScreen message="Cargando..." />;
   }
 
   /* ================= START ================= */
 
-  if (flow.screen === "start") {
+  if (flow.screen === "start" && game.phase !== "playing") {
     return (
       <StartScreen
         gameDefinition={gameDefinition}
         selectedMode={selectedMode}
         isModeLocked={isModeLocked}
         setMode={setMode}
-        onStart={() => {
-          endedRef.current = false;
-          game.start(modeConfig);
-          flow.startGame();
-        }}
+        onStart={() => game.start(modeConfig)}
         canPlayToday={flow.canPlayToday}
       />
     );
@@ -451,16 +266,43 @@ export default function GameContainer(props) {
   /* ================= PLAYING ================= */
 
   if (flow.screen === "playing") {
+    if (!game.state) {
+      return <LoadingScreen message="Iniciando juego..." />;
+    }
+
+    /*
+     * IMPORTANTE:
+     *
+     * En global NO pasamos players/coaches como cache.
+     *
+     * Los datasets siguen existiendo para la lógica del juego,
+     * pero el autocomplete global no los utiliza.
+     */
+    const autocompletePlayers = useGlobalSearch ? [] : players || [];
+
+    const autocompleteCoaches = useGlobalSearch ? [] : coaches || [];
+
     return (
       <Engine.Playing
         game={game}
         gameDefinition={gameDefinition}
-        cachedPlayers={players || []}
-        cachedCoaches={coaches || []}
+        cachedPlayers={autocompletePlayers}
+        cachedCoaches={autocompleteCoaches}
         cachedClubs={clubs || []}
         cachedCompetitions={competitions || []}
         cachedNationalTeams={nationalTeams || []}
-        isGlobal={context === "global"}
+        /*
+         * SEARCH
+         *
+         * club:
+         *   cache local
+         *
+         * global:
+         *   Worker/API
+         */
+        useGlobalSearch={useGlobalSearch}
+        fetchPlayers={useGlobalSearch ? fetchGlobalPlayers : undefined}
+        fetchCoaches={useGlobalSearch ? fetchGlobalCoaches : undefined}
         context={context}
       />
     );
@@ -479,5 +321,93 @@ export default function GameContainer(props) {
       />
     );
   }
+
   return <LoadingScreen />;
+}
+
+/* =========================================================
+   MAIN CONTAINER
+========================================================= */
+
+export default function GameContainer(props) {
+  const { gameDefinition, homeUrl } = props;
+
+  const [mounted, setMounted] = useState(false);
+
+  const [localDayKey, setLocalDayKey] = useState(null);
+
+  /* =======================================================
+     CLIENT MOUNT
+  ======================================================= */
+
+  useEffect(() => {
+    setMounted(true);
+    setLocalDayKey(getLocalDayKey());
+  }, []);
+
+  /* =======================================================
+     HYDRATION GUARD
+  ======================================================= */
+
+  if (!mounted || !localDayKey) {
+    return <LoadingScreen message="Cargando..." />;
+  }
+
+  /* =======================================================
+     FIXED / EVENT
+  ======================================================= */
+
+  const isRotating = gameDefinition?.source === "rotating";
+
+  if (!isRotating) {
+    return <GameRuntime {...props} />;
+  }
+
+  /* =======================================================
+     ROTATING
+  ======================================================= */
+
+  const rotatingResult = resolveRotatingGame(
+    gameDefinition.rotationConfig,
+    localDayKey,
+  );
+
+  if (!rotatingResult) {
+    return (
+      <div className="flex min-h-full items-center justify-center p-6">
+        <div className="text-center">
+          <h1 className="text-xl font-bold">Juego no disponible</h1>
+
+          <p className="mt-2 text-sm text-muted-foreground">
+            No hay un juego rotativo disponible para este día.
+          </p>
+
+          {homeUrl ? (
+            <a
+              href={homeUrl}
+              className="mt-6 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black"
+            >
+              Volver
+            </a>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const todayGame = rotatingResult.currentGame;
+
+  const isAvailableToday = gameDefinition.gameType === todayGame?.gameType;
+
+  if (!isAvailableToday) {
+    return (
+      <LockedRotatingGame
+        gameDefinition={gameDefinition}
+        todayGame={todayGame}
+        homeUrl={homeUrl}
+      />
+    );
+  }
+
+  return <GameRuntime {...props} />;
 }

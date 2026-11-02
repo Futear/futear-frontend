@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Flame, Star, Calendar } from "lucide-react";
 import { useGameProgressStore } from "@/stores/gameProgressStore";
 import { GameVisual } from "@/components/games/GameVisual";
-import { getLocalDayKey } from "@/lib/date/dayKey";
+import { getLocalDayKey, getYesterdayKey } from "@/lib/date/dayKey";
 
 export function GameCard({ game, index, scope, scopeSlug }) {
   const progress = useGameProgressStore(
@@ -14,6 +14,7 @@ export function GameCard({ game, index, scope, scopeSlug }) {
   const isEven = index % 2 === 0;
 
   const today = getLocalDayKey();
+  const yesterday = getYesterdayKey();
 
   const playedToday = progress?.lastPlayedDay === today;
 
@@ -30,8 +31,19 @@ export function GameCard({ game, index, scope, scopeSlug }) {
   const streak = progress?.currentStreak ?? 0;
   const bestScore = progress?.bestScore ?? 0;
 
-  const hasStreak = streak > 0;
-  const hasScore = streak === 0 && bestScore > 0;
+  /*
+    La racha solo es válida si el último
+    juego fue hoy o ayer.
+
+    Si jugó antes de ayer o más antiguo,
+    la racha visual desaparece.
+  */
+  const streakIsValid =
+    progress?.lastPlayedDay === today || progress?.lastPlayedDay === yesterday;
+
+  const hasStreak = streak > 0 && streakIsValid;
+
+  const hasScore = !hasStreak && bestScore > 0;
 
   const baseBgDefault = isEven
     ? "var(--home-card-bg)"
@@ -55,39 +67,27 @@ export function GameCard({ game, index, scope, scopeSlug }) {
     ? "rgba(255,255,255,0.2)"
     : "var(--home-card-text)";
 
-  /* =========================
-     BACKGROUND
-  ========================= */
-
   const backgroundColor = didLoseToday ? "rgba(30,30,30,.7)" : baseBgDefault;
-
-  /* =========================
-     BORDER
-  ========================= */
 
   let borderColor = "transparent";
   let boxShadow = "none";
 
-  /*
-   * Sólo resaltamos si jugó HOY.
-   */
-
   if (didWinToday) {
     borderColor = baseBorderDefault;
+
     boxShadow = `0 0 0 0.25px ${baseBorderDefault}, 0 0 0 4px ${baseBgDefault}`;
   } else if (didLoseToday) {
     borderColor = "#fff3";
   } else if (isPlaying) {
     borderColor = baseBorderDefault;
+
     boxShadow = `0 0 0 0.5px ${baseBorderDefault}`;
   }
-  /* =========================
-     FLAME
-  ========================= */
 
   const flameFill = didWinToday ? "currentColor" : "none";
 
   const isRotating = game.source === "rotating";
+
   const tomorrowGame = game.rotationMeta?.tomorrowGame;
 
   const href = scopeSlug
@@ -100,7 +100,9 @@ export function GameCard({ game, index, scope, scopeSlug }) {
         href={href}
         prefetch={false}
         className="
-          relative group aspect-square rounded-2xl p-5
+          relative group aspect-square
+          rounded-xl xs:rounded-2xl
+          p-3 xs:p-5
           flex flex-col justify-between
           transition-all duration-200
           hover:-translate-y-0.5
@@ -114,10 +116,15 @@ export function GameCard({ game, index, scope, scopeSlug }) {
         {(hasStreak || hasScore) && (
           <div
             className="
-              absolute top-3 right-3
-              flex items-center gap-2
-              rounded-full px-3 py-1
-              text-xs font-medium
+              absolute
+              top-0.5 right-0.5
+              xs:top-3 xs:right-3
+              flex items-center gap-1 xs:gap-2
+              rounded-full
+              px-1.5 py-0.5 xs:py-1
+              xs:px-3
+              text-[10px] xs:text-xs
+              font-medium
             "
             style={{
               backgroundColor: statBg,
@@ -127,10 +134,12 @@ export function GameCard({ game, index, scope, scopeSlug }) {
             {hasStreak && (
               <div className="flex items-center gap-1">
                 <Flame
-                  size={14}
+                  size={12}
+                  className="xs:w-[14px] xs:h-[14px]"
                   fill={flameFill}
                   color={isDisabled ? "rgba(255,255,255,.45)" : undefined}
                 />
+
                 {streak}
               </div>
             )}
@@ -138,16 +147,12 @@ export function GameCard({ game, index, scope, scopeSlug }) {
             {hasScore && (
               <div className="flex items-center gap-1">
                 <Star
-                  size={14}
-                  fill={
-                    isDisabled
-                      ? "rgba(255,255,255,.15)"
-                      : didWinToday
-                        ? "currentColor"
-                        : "none"
-                  }
+                  size={12}
+                  className="xs:w-[14px] xs:h-[14px]"
+                  fill={isDisabled ? "rgba(255,255,255,.15)" : "none"}
                   color={isDisabled ? "rgba(255,255,255,.45)" : undefined}
                 />
+
                 {bestScore}
               </div>
             )}
@@ -164,8 +169,11 @@ export function GameCard({ game, index, scope, scopeSlug }) {
 
         <p
           className="
-            text-sm font-semibold
-            text-center leading-tight mt-3
+            mt-2 xs:mt-3
+            text-[12px] xs:text-sm
+            font-semibold
+            text-center
+            leading-tight
           "
           style={{
             color: textColor,
@@ -177,30 +185,80 @@ export function GameCard({ game, index, scope, scopeSlug }) {
         {isRotating && tomorrowGame && (
           <div
             className="
-              absolute -top-3 -left-3
-              flex items-center gap-2
-              rounded-full px-3 py-1
-              text-xs font-medium
-              opacity-0 group-hover:opacity-100
-              transition-all duration-200
-              z-50 pointer-events-none
-              whitespace-nowrap
-              shadow-lg backdrop-blur-md
-              border-2
+              absolute
+              -top-3
+              -left-3
+              z-10
+
+              flex
+              items-center
+
+              h-8
+              xs:h-9
+
+              rounded-full
+              overflow-hidden
+
+              backdrop-blur-md
+              shadow-lg
+
+              pointer-events-none
             "
             style={{
-              backgroundColor: isDisabled ? "rgba(255,255,255,.08)" : statBg,
-              color: isDisabled ? "rgba(255,255,255,.45)" : statText,
-              borderColor: baseBorderDefault,
+              backgroundColor: statBg,
+              color: statText,
+              border: `2px solid ${baseBorderDefault}`,
             }}
           >
-            <Calendar size={13} />
+            <div
+              className="
+                h-full
+                aspect-square
+                flex
+                items-center
+                justify-center
+                shrink-0
+              "
+            >
+              <Calendar className="w-3.5 h-3.5 xs:w-4 xs:h-4" />
+            </div>
 
-            <span>Mañana:</span>
+            <div
+              className="
+                grid
 
-            <span className="font-semibold">
-              {tomorrowGame.presentation?.title}
-            </span>
+                transition-[grid-template-columns]
+                duration-300
+
+                grid-cols-[0fr]
+                group-hover:grid-cols-[1fr]
+              "
+            >
+              <div
+                className="
+                  overflow-hidden
+                  whitespace-nowrap
+                "
+              >
+                <span
+                  className="
+                    block
+                    pr-3
+                    text-xs
+                    xs:text-sm
+                    opacity-0
+                    group-hover:opacity-100
+                    transition-opacity
+                    duration-200
+                  "
+                >
+                  Mañana{" "}
+                  <span className="font-semibold">
+                    {tomorrowGame.presentation.title}
+                  </span>
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </Link>

@@ -1,3 +1,9 @@
+// =========================================================
+// components/club-autocomplete.js
+// =========================================================
+
+"use client";
+
 import AutocompleteBase from "./base-autocomplete";
 
 export default function ClubAutocomplete(props) {
@@ -7,9 +13,23 @@ export default function ClubAutocomplete(props) {
       cachedItems={props.cachedClubs}
       fetchFn={props.fetchClubs}
       onSelect={props.onSelect}
-      getItemLabel={(c) => c.shortName}
-      getItemImage={(c) => c.logoUrl}
-      getItemMeta={(c) => c.country || "Club"}
+      getItemLabel={(club) =>
+        club?.shortName || club?.name || club?.fullName || ""
+      }
+      getItemImage={(club) => club?.logoUrl || club?.logo || club?.image || ""}
+      getItemMeta={(club) => {
+        const country = club?.country;
+
+        if (typeof country === "string") {
+          return country || "Club";
+        }
+
+        if (country && typeof country === "object") {
+          return country?.name || country?.shortName || country?.code || "Club";
+        }
+
+        return club?.region || club?.confederation || "Club";
+      }}
     />
   );
 }

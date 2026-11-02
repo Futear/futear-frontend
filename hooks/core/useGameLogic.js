@@ -1,18 +1,17 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from "react";
+import { getGameLogic } from "@/lib/gameLogicRegistry";
 
 export function useGameLogic({
-  definition,
   datasets,
   content,
   mode,
   gameDefinition,
   scope,
-  initialState = null,
-  onUpdate,
-  onEnd,
 }) {
+  const [definition, setDefinition] = useState(null);
+  const [error, setError] = useState(null);
   const [game, setGame] = useState({
     phase: "idle",
     state: null,
@@ -21,18 +20,41 @@ export function useGameLogic({
     mode: null,
   });
 
-  const endCalledRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
 
-  // ✅ PREVIENE START DOBLE
+    async function load() {
+      try {
+        setError(null);
+
+        const logic = await getGameLogic(gameDefinition.logic);
+
+        if (!cancelled) {
+          setDefinition(logic);
+        }
+      } catch (e) {
+        console.error(e);
+
+        if (!cancelled) {
+          setError(e);
+        }
+      }
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [gameDefinition.logic]);
+
   const startedRef = useRef(false);
 
   /* ================= START ================= */
 
   const start = useCallback(
-    (overrideMode = null) => {
-      if (!definition) {
-        return;
-      }
+    (selectedMode = null, restoredState = null) => {
+      if (!definition) return;
 
       if (startedRef.current) {
         return;
@@ -40,9 +62,13 @@ export function useGameLogic({
 
       startedRef.current = true;
 
-      endCalledRef.current = false;
+      const resolvedMode = selectedMode || mode;
 
-      const resolvedMode = overrideMode || mode;
+      console.log("GAME LOGIC START", {
+        selectedMode,
+        hookMode: mode,
+        resolvedMode,
+      });
 
       const initial = definition.setup({
         datasets,
@@ -52,39 +78,31 @@ export function useGameLogic({
         scope,
       });
 
-      if (initialState) {
-        setGame({
-          phase: "playing",
-          state: initialState,
-          context: initial.context || {},
-          result: null,
-          mode: resolvedMode,
-        });
-
-        return;
-      }
+      console.log("RESTORED", restoredState);
 
       setGame({
         phase: "playing",
-        state: initial.state,
+
+        state: restoredState ?? initial.state,
+
         context: initial.context || {},
+
         result: null,
+
         mode: resolvedMode,
       });
     },
-    [definition, datasets, content, mode, gameDefinition, initialState, scope],
+    [definition, datasets, content, mode, gameDefinition, scope],
   );
 
   /* ================= DISPATCH ================= */
 
   const dispatch = useCallback(
     (action) => {
-      if (!definition) {
-        return null;
-      }
+      console.log("ACTION", action.type);
+      if (!definition) return null;
 
       let actionResult = null;
-
       setGame((prev) => {
         if (prev.phase !== "playing") {
           return prev;
@@ -106,12 +124,10 @@ export function useGameLogic({
         }
 
         if (result.phase === "END") {
-          const finalState = result.result?.gameData || prev.state;
-
           return {
             ...prev,
             phase: "end",
-            state: finalState,
+            state: result.result?.gameData || prev.state,
             result: result.result,
           };
         }
@@ -125,44 +141,17 @@ export function useGameLogic({
 
       return actionResult;
     },
-    [definition, datasets, content, mode],
+    [definition, datasets, content],
   );
 
-  /* ================= UPDATE ================= */
-
-  const onUpdateRef = useRef(onUpdate);
-
   useEffect(() => {
-    onUpdateRef.current = onUpdate;
-  }, [onUpdate]);
-
-  useEffect(() => {
-    if (game.phase === "playing" && game.state) {
-      onUpdateRef.current?.(game.state);
-    }
-  }, [game.phase, game.state]);
-
-  /* ================= END ================= */
-
-  const onEndRef = useRef(onEnd);
-
-  useEffect(() => {
-    onEndRef.current = onEnd;
-  }, [onEnd]);
-
-  useEffect(() => {
-    if (game.phase === "end" && game.result && !endCalledRef.current) {
-      endCalledRef.current = true;
-      onEndRef.current?.(game.result, game.state);
-    }
-  }, [game.phase, game.result, game.state]);
+    console.log("PHASE", game.phase);
+    console.log("STATE", game.state);
+  }, [game]);
 
   /* ================= RESET ================= */
 
   const reset = useCallback(() => {
-    endCalledRef.current = false;
-
-    // ✅ IMPORTANTÍSIMO
     startedRef.current = false;
 
     setGame({
@@ -176,6 +165,7 @@ export function useGameLogic({
 
   return {
     ready: !!definition,
+    error,
 
     game,
 

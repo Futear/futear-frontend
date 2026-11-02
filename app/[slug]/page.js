@@ -1,5 +1,3 @@
-// app/[slug]/page.jsx
-
 import { notFound } from "next/navigation";
 
 import { getScopeBySlug, getStaticScopeParams } from "@/lib/getScopes";
@@ -24,8 +22,10 @@ export function generateStaticParams() {
    PAGE
 ========================================================= */
 
-export default function ScopePage({ params }) {
-  const scope = getScopeBySlug(params.slug);
+export default async function ScopePage({ params }) {
+  const { slug } = await params;
+
+  const scope = getScopeBySlug(slug);
 
   if (!scope) {
     notFound();
@@ -49,7 +49,7 @@ export default function ScopePage({ params }) {
         logo={scope.branding?.logo}
         homeUrl={`/${scope.slug}`}
         fanBase={scope.identity?.fanBase}
-        showCuervo={scope.slug === "futear"}
+        showCuervo={scope.slug === "futcuervo"}
       />
     </div>
   );

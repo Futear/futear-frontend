@@ -4,12 +4,12 @@
   "description": "Pool de rotación para los scopes de clubes",
   "games": [
     "wordle-player",
-    "career",
     "shirt",
+    "career",
     "top",
+    "link",
     "connections",
-    "video",
-    "history"
+    "match"
   ],
   "editable": true,
   "active": true,

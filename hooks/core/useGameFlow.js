@@ -1,24 +1,18 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { getLocalDayKey, getYesterdayKey } from "@/lib/date/dayKey";
+import { useState, useMemo, useEffect } from "react";
+import { getLocalDayKey } from "@/lib/date/dayKey";
 
 /**
- * UI Flow Controller (FINAL)
+ * UI Flow Controller
  *
  * Responsabilidades:
  * - Controlar pantallas (start / playing / end)
- * - Determinar si puede jugar hoy
- * - Reaccionar al progress
- *
- * NO:
- * - Persistencia
- * - Lógica de juego
- * - Backend
+ * - Solo cambia por eventos de sesión
  */
 
 export function useGameFlow({ gameDefinition, progress }) {
-  const [screen, setScreen] = useState("start");
+  const [screen, setScreen] = useState("loading");
 
   const today = getLocalDayKey();
 
@@ -30,48 +24,34 @@ export function useGameFlow({ gameDefinition, progress }) {
 
   const alreadyPlayedToday = useMemo(() => {
     if (!allowDaily) return false;
+
     return progress?.lastPlayedDay === today;
   }, [progress, allowDaily, today]);
 
   const canPlayToday = !allowDaily || !alreadyPlayedToday;
 
   /* =============================
-     SCREEN SYNC (SOURCE: PROGRESS)
-  ============================= */
-
-  useEffect(() => {
-    const isToday = progress?.lastPlayedDay === today;
-
-    const nextScreen = !progress
-      ? "start"
-      : progress.status === "playing" && isToday
-        ? "playing"
-        : progress.status === "finished" && isToday
-          ? "end"
-          : "start";
-
-    setScreen((current) => (current === nextScreen ? current : nextScreen));
-  }, [progress, today]);
-
-  /* =============================
-     ACTIONS (UI ONLY)
+     ACTIONS
   ============================= */
 
   function startGame() {
+    console.log("FLOW -> playing");
     setScreen("playing");
   }
 
   function finishGame() {
+    console.log("FLOW -> end");
     setScreen("end");
   }
 
-  function goToStart() {
+  function showStart() {
+    console.log("FLOW -> start");
     setScreen("start");
   }
 
-  /* =============================
-     RETURN
-  ============================= */
+  function goToStart() {
+    showStart();
+  }
 
   return {
     screen,
@@ -80,6 +60,8 @@ export function useGameFlow({ gameDefinition, progress }) {
 
     startGame,
     finishGame,
+
+    showStart,
     goToStart,
   };
 }

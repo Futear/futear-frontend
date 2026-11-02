@@ -1,0 +1,84 @@
+{
+  "gameType": "bingo",
+  "engine": "bingo",
+  "logic": "bingo",
+  "active": true,
+  "content": {
+    "enabled": true,
+    "source": "generated",
+    "scopes": ["global", "club"]
+  },
+  "datasets": ["players"],
+  "modes": [
+    {
+      "key": "normal",
+      "label": "Normal",
+      "type": "normal",
+      "baseValue": null,
+      "variants": [],
+      "enabled": true
+    },
+    {
+      "key": "time",
+      "label": "Contrarreloj",
+      "type": "time",
+      "baseValue": 90,
+      "variants": [],
+      "enabled": true
+    }
+  ],
+  "flags": {
+    "allowDaily": true,
+    "allowPools": true,
+    "allowEvents": true,
+    "allowInfinite": true,
+    "useStreak": true,
+    "useScore": false,
+    "trackStats": true
+  },
+  "presentation": {
+    "title": "Bingo de Fútbol",
+    "subtitle": "¿Dónde encaja cada jugador?",
+    "description": "Completá las nueve casillas con futbolistas que cumplan los objetivos.",
+    "visual": {
+      "layout": "row",
+      "layers": [
+        {
+          "type": "icon",
+          "value": "Grid3X3",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
+        },
+        {
+          "type": "icon",
+          "value": "Shuffle",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
+        }
+      ]
+    }
+  },
+  "objective": "Ubicá cada futbolista en una casilla cuyo objetivo cumpla según su carrera y sus estadísticas.",
+  "rules": {
+    "normal": [
+      "Completá una grilla de nueve objetivos.",
+      "Cada jugador sorteado puede colocarse en cualquier casilla válida y vacía.",
+      "Si un jugador no encaja en ninguna casilla disponible, podés saltarlo.",
+      "No podés utilizar dos veces al mismo jugador.",
+      "Completá las nueve casillas para ganar."
+    ],
+    "time": [
+      "Completá tantas casillas como puedas antes de que termine el tiempo.",
+      "Cada jugador puede colocarse en cualquier casilla válida y vacía.",
+      "Podés saltar jugadores sin penalización.",
+      "No podés utilizar dos veces al mismo jugador.",
+      "El juego termina cuando se acaba el tiempo o completás la grilla."
+    ]
+  }
+}

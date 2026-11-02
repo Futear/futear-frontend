@@ -1,85 +1,175 @@
-// logic/games/career.js
-
 import { now } from "@/lib/date/now";
 
+/* =========================================================
+   NORMALIZE
+========================================================= */
+
 function normalize(str = "") {
-  return str
+  return String(str)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
 }
 
-/* =========================
- * BUILD STEPS
- * ========================= */
+/* =========================================================
+   HELPERS
+========================================================= */
 
-function buildCareerSteps(player, content) {
-  const history =
-    player?.careerHistory || content?.careerHistory || player?.career || [];
+function getEntityId(entity) {
+  if (entity == null) return null;
 
-  return history.map((step, index) => ({
-    index,
+  if (typeof entity === "string" || typeof entity === "number") {
+    return String(entity);
+  }
 
-    clubId: step.clubId || step.club?._id || step.club?.id || null,
+  const id = entity._id ?? entity.id ?? null;
 
-    clubName: step.clubName || step.club?.name || "Club desconocido",
-
-    logo:
-      step.logoUrl ||
-      step.club?.logo ||
-      step.club?.shieldImage ||
-      step.club?.image ||
-      null,
-
-    country: step.country || null,
-
-    from: step.fromDate || step.from || null,
-
-    to: step.toDate || step.to || null,
-
-    probability: typeof step.probability === "number" ? step.probability : 0,
-  }));
+  return id == null ? null : String(id);
 }
 
-/* =========================
- * FORCED CLUBS
- * ========================= */
+function getDateValue(value) {
+  return value || null;
+}
+
+function getProbability(value) {
+  if (value == null || value === "") return 0;
+
+  const probability = Number(value);
+
+  return Number.isFinite(probability) ? Math.max(0, probability) : 0;
+}
+
+/* =========================================================
+   BUILD CAREER STEPS
+
+   Soporta:
+   1. content.career
+   2. content.careerHistory
+   3. player.careerHistory
+   4. player.career
+
+   step.index conserva el índice ORIGINAL de la carrera.
+   Todas las revelaciones utilizan ese índice, incluso
+   cuando se descartan entradas inválidas.
+========================================================= */
+
+function buildCareerSteps(player, content) {
+  const history = Array.isArray(content?.career)
+    ? content.career
+    : Array.isArray(content?.careerHistory)
+      ? content.careerHistory
+      : Array.isArray(player?.careerHistory)
+        ? player.careerHistory
+        : Array.isArray(player?.career)
+          ? player.career
+          : [];
+
+  const retirementDate = player?.retirementDate || null;
+
+  const currentClubId = getEntityId(player?.currentClub);
+
+  const normalizedSteps = history
+    .map((step, index) => {
+      const clubId = getEntityId(step?.clubId ?? step?.club ?? null);
+
+      const clubName =
+        step?.clubName || step?.club?.shortName || step?.club?.name || null;
+
+      const logo =
+        step?.logoUrl ||
+        step?.logo ||
+        step?.club?.logoUrl ||
+        step?.club?.logo ||
+        step?.club?.shieldImage ||
+        step?.club?.image ||
+        null;
+
+      const country = step?.country || step?.club?.country || null;
+
+      const from = getDateValue(step?.fromDate || step?.from);
+
+      const to = getDateValue(step?.toDate || step?.to);
+
+      const probability = getProbability(step?.probability);
+
+      const isCurrentClub = Boolean(
+        currentClubId && clubId && currentClubId === clubId,
+      );
+
+      const isLastInSourceHistory = index === history.length - 1;
+
+      const isRetirementClub = isLastInSourceHistory && Boolean(retirementDate);
+
+      return {
+        // Índice original, no la posición posterior al filtro.
+        index,
+
+        clubId,
+        clubName: clubName || "Club desconocido",
+        logo,
+        country,
+        from,
+        to,
+        probability,
+
+        retirementDate,
+        currentClubId,
+        isCurrentClub,
+        isRetirementClub,
+      };
+    })
+    .filter((step) => {
+      // No incluir entradas completamente vacías.
+      const hasClubId = Boolean(step.clubId);
+
+      const hasUsefulName = step.clubName !== "Club desconocido";
+
+      return hasClubId || hasUsefulName;
+    });
+
+  return normalizedSteps;
+}
+
+/* =========================================================
+   FORCED CLUBS
+
+   En un scope de club, revela los pasos que corresponden
+   al club del scope.
+
+   Se devuelven SIEMPRE los índices originales.
+========================================================= */
 
 function getForcedClubIndexes(steps, datasets) {
-  const scopeId = datasets?.scopeId;
+  const scopeId = getEntityId(datasets?.scopeId);
 
   if (!scopeId) {
     return [];
   }
 
   return steps
-    .map((step, index) => ({
-      index,
-      matches: String(step.clubId) === String(scopeId),
-    }))
-    .filter((x) => x.matches)
-    .map((x) => x.index);
+    .filter((step) => step.clubId && String(step.clubId) === scopeId)
+    .map((step) => step.index);
 }
 
-/* =========================
- * WEIGHTED RANDOM
- * ========================= */
+/* =========================================================
+   WEIGHTED RANDOM
+
+   Selecciona según probability.
+   Si todos los pesos son cero, selecciona uniformemente.
+========================================================= */
 
 function weightedRandom(items, getWeight) {
-  if (!items?.length) {
+  if (!Array.isArray(items) || items.length === 0) {
     return null;
   }
 
   const weights = items.map((item) => {
-    const weight = Number(getWeight(item));
-
-    return Number.isFinite(weight) ? Math.max(0, weight) : 0;
+    return getProbability(getWeight(item));
   });
 
-  const total = weights.reduce((a, b) => a + b, 0);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
 
-  /* fallback random normal */
   if (total <= 0) {
     return items[Math.floor(Math.random() * items.length)];
   }
@@ -89,7 +179,7 @@ function weightedRandom(items, getWeight) {
   for (let i = 0; i < items.length; i++) {
     random -= weights[i];
 
-    if (random <= 0) {
+    if (random < 0) {
       return items[i];
     }
   }
@@ -97,57 +187,185 @@ function weightedRandom(items, getWeight) {
   return items[items.length - 1];
 }
 
-/* =========================
- * LOGIC
- * ========================= */
+/* =========================================================
+   INITIAL REVEAL
+
+   Reglas:
+   1. Si el scope tiene clubes forzados, revela esos clubes.
+   2. Si no los tiene, revela un club ponderado por probability.
+   3. Si no hay pesos positivos, elige uno al azar.
+   4. Siempre devuelve índices originales.
+========================================================= */
+
+function getInitialReveal(steps, forcedClubIndexes) {
+  if (forcedClubIndexes.length > 0) {
+    return {
+      revealed: [...new Set(forcedClubIndexes)],
+      lastRevealedIndex: forcedClubIndexes[0],
+    };
+  }
+
+  const initialStep = weightedRandom(steps, (step) => step.probability);
+
+  if (!initialStep) {
+    return {
+      revealed: [],
+      lastRevealedIndex: null,
+    };
+  }
+
+  return {
+    revealed: [initialStep.index],
+    lastRevealedIndex: initialStep.index,
+  };
+}
+
+/* =========================================================
+   RESOLVE PLAYER
+========================================================= */
+
+function resolveCareerPlayer(content) {
+  return (
+    content?.player ||
+    content?.payload?.player ||
+    content?.payload?.payload?.player ||
+    null
+  );
+}
+
+/* =========================================================
+   END STATE
+========================================================= */
+
+function createEndState(
+  state,
+  { win = false, timeLeft = state.timeLeft } = {},
+) {
+  const nextState = {
+    ...state,
+    timeLeft,
+    gameOver: true,
+    gameWon: win,
+    isSubmitting: false,
+    endedAt: now(),
+  };
+
+  return {
+    phase: "END",
+    state: nextState,
+    result: {
+      win,
+      gameData: nextState,
+    },
+  };
+}
+
+/* =========================================================
+   LOGIC
+========================================================= */
 
 export const careerLogic = {
+  /* =======================================================
+     SETUP
+  ======================================================= */
+
   setup: ({ datasets, content, mode }) => {
-    const player = content?.player || content?.payload?.player || null;
+    const player = resolveCareerPlayer(content);
 
     if (!player) {
       console.error("[careerLogic] Missing player in content", content);
+
+      return {
+        state: null,
+        context: {
+          forcedClubIndexes: [],
+        },
+      };
     }
 
     const steps = buildCareerSteps(player, content);
 
+    if (steps.length === 0) {
+      console.error("[careerLogic] Missing career history", {
+        playerId: player?._id || player?.id,
+        content,
+      });
+
+      return {
+        state: null,
+        context: {
+          forcedClubIndexes: [],
+        },
+      };
+    }
+
     const forcedClubIndexes = getForcedClubIndexes(steps, datasets);
 
-    const initialLives =
-      mode?.type === "lives"
-        ? (mode.baseValue ?? (steps.length > 6 ? 5 : 3))
-        : null;
+    const {
+      revealed: initialRevealed,
+      lastRevealedIndex: initialLastRevealedIndex,
+    } = getInitialReveal(steps, forcedClubIndexes);
+
+    /* =====================================================
+       GAME MODE
+
+       normal:
+         lives = null
+         timeLeft = null
+
+       lives:
+         lives = mode.baseValue
+         timeLeft = null
+
+       time:
+         lives = null
+         timeLeft = mode.baseValue
+    ===================================================== */
+
+    const isLivesMode = mode?.type === "lives";
+    const isTimeMode = mode?.type === "time";
+
+    const configuredLives = Number(
+      mode?.baseValue ?? (steps.length > 6 ? 5 : 3),
+    );
+
+    const configuredTime = Number(mode?.baseValue ?? 60);
+
+    const initialLives = isLivesMode
+      ? Math.max(0, Number.isFinite(configuredLives) ? configuredLives : 3)
+      : null;
+
+    const initialTime = isTimeMode
+      ? Math.max(0, Number.isFinite(configuredTime) ? configuredTime : 60)
+      : null;
 
     return {
       state: {
         player,
-
         steps,
 
-        /* reveal all forced club appearances */
-        revealed: forcedClubIndexes,
+        // Siempre hay al menos un club revelado si existe
+        // una carrera válida.
+        revealed: initialRevealed,
 
-        /* IMPORTANT */
-        lastRevealedIndex: null,
+        // Permite destacar y desplazar la timeline al club
+        // revelado inicialmente.
+        lastRevealedIndex: initialLastRevealedIndex,
 
         selectedPlayer: null,
-
         input: "",
 
         lives: initialLives,
-        maxLives: initialLives,
-
-        gameMode: mode?.type || "lives",
-
-        timeLeft: mode?.type === "time" ? mode.baseValue || 30 : null,
+        timeLeft: initialTime,
+        gameMode: mode?.type || "normal",
 
         startedAt: now(),
+        endedAt: null,
 
         gameOver: false,
         gameWon: false,
 
         isSubmitting: false,
-
         isValidSelection: false,
       },
 
@@ -157,87 +375,142 @@ export const careerLogic = {
     };
   },
 
+  /* =======================================================
+     RESOLVER
+  ======================================================= */
+
   resolver: ({ state, context, action, mode }) => {
+    if (!state || !action) {
+      return null;
+    }
+
     if (state.gameOver) {
       return null;
     }
 
     switch (action.type) {
-      case "SET_INPUT":
+      /* ===================================================
+         INPUT
+      =================================================== */
+
+      case "SET_INPUT": {
+        const nextInput =
+          typeof action.payload === "string" ? action.payload : "";
+
+        if (
+          state.input === nextInput &&
+          state.selectedPlayer === null &&
+          state.isValidSelection === false
+        ) {
+          return null;
+        }
+
         return {
           state: {
             ...state,
-            input: action.payload,
+            input: nextInput,
+            selectedPlayer: null,
+            isValidSelection: false,
           },
         };
+      }
 
-      case "SET_PLAYER":
+      /* ===================================================
+         PLAYER
+      =================================================== */
+
+      case "SET_PLAYER": {
+        const nextPlayer = action.payload || null;
+
+        const nextInput =
+          nextPlayer?.fullName ||
+          nextPlayer?.shortName ||
+          nextPlayer?.name ||
+          "";
+
+        const nextValid = Boolean(nextPlayer);
+
+        const currentPlayerId = getEntityId(state.selectedPlayer);
+
+        const nextPlayerId = getEntityId(nextPlayer);
+
+        if (
+          String(currentPlayerId || "") === String(nextPlayerId || "") &&
+          state.input === nextInput &&
+          state.isValidSelection === nextValid
+        ) {
+          return null;
+        }
+
         return {
           state: {
             ...state,
-            selectedPlayer: action.payload,
-            input: action.payload?.fullName || action.payload?.shortName || "",
+            selectedPlayer: nextPlayer,
+            input: nextInput,
+            isValidSelection: nextValid,
           },
         };
+      }
 
-      case "SET_VALID_SELECTION":
+      /* ===================================================
+         VALID SELECTION
+
+         Evita renders innecesarios cuando el autocomplete
+         vuelve a informar el mismo valor.
+      =================================================== */
+
+      case "SET_VALID_SELECTION": {
+        const nextValue = Boolean(action.payload);
+
+        if (state.isValidSelection === nextValue) {
+          return null;
+        }
+
         return {
           state: {
             ...state,
-            isValidSelection: action.payload,
+            isValidSelection: nextValue,
           },
         };
+      }
 
-      case "TIME_END":
-        return {
-          phase: "END",
+      /* ===================================================
+         TIME END
+      =================================================== */
 
-          state: {
-            ...state,
-            gameOver: true,
-            gameWon: false,
-            timeLeft: 0,
-          },
+      case "TIME_END": {
+        if (mode?.type !== "time") {
+          return null;
+        }
 
-          result: {
-            win: false,
+        return createEndState(state, {
+          win: false,
+          timeLeft: 0,
+        });
+      }
 
-            gameData: {
-              ...state,
-              gameOver: true,
-              gameWon: false,
-              timeLeft: 0,
-            },
-          },
-        };
+      /* ===================================================
+         TIMER
+      =================================================== */
 
       case "TICK": {
         if (mode?.type !== "time") {
           return null;
         }
 
-        const nextTime = state.timeLeft - 1;
+        const currentTime = Number(state.timeLeft);
+
+        if (!Number.isFinite(currentTime)) {
+          return null;
+        }
+
+        const nextTime = Math.max(0, currentTime - 1);
 
         if (nextTime <= 0) {
-          return {
-            phase: "END",
-
-            state: {
-              ...state,
-              timeLeft: 0,
-              gameOver: true,
-              gameWon: false,
-            },
-
-            result: {
-              win: false,
-
-              gameData: {
-                ...state,
-                timeLeft: 0,
-              },
-            },
-          };
+          return createEndState(state, {
+            win: false,
+            timeLeft: 0,
+          });
         }
 
         return {
@@ -248,6 +521,10 @@ export const careerLogic = {
         };
       }
 
+      /* ===================================================
+         SUBMIT
+      =================================================== */
+
       case "SUBMIT": {
         if (!state.selectedPlayer && !state.input) {
           return null;
@@ -255,82 +532,109 @@ export const careerLogic = {
 
         const player = state.player;
 
-        const isCorrect =
-          state.selectedPlayer?._id === player?.id ||
-          state.selectedPlayer?._id === player?._id ||
-          normalize(state.input) === normalize(player?.fullName);
+        /* =================================================
+           CHECK CORRECT ANSWER
+        ================================================= */
 
-        /* =========================
-         * CORRECT
-         * ========================= */
+        const selectedId = getEntityId(state.selectedPlayer);
+        const playerId = getEntityId(player);
+
+        const selectedName =
+          state.selectedPlayer?.fullName ||
+          state.selectedPlayer?.shortName ||
+          state.selectedPlayer?.name ||
+          "";
+
+        const playerName =
+          player?.fullName || player?.shortName || player?.name || "";
+
+        const matchingIds = Boolean(
+          selectedId && playerId && selectedId === playerId,
+        );
+
+        const matchingSelectedName = Boolean(
+          selectedName &&
+          playerName &&
+          normalize(selectedName) === normalize(playerName),
+        );
+
+        const matchingInput = Boolean(
+          state.input &&
+          playerName &&
+          normalize(state.input) === normalize(playerName),
+        );
+
+        const isCorrect = matchingIds || matchingSelectedName || matchingInput;
+
+        /* =================================================
+           CORRECT
+        ================================================= */
 
         if (isCorrect) {
-          return {
-            phase: "END",
-
-            state: {
-              ...state,
-              gameOver: true,
-              gameWon: true,
-            },
-
-            result: {
-              win: true,
-
-              gameData: {
-                ...state,
-                gameOver: true,
-                gameWon: true,
-              },
-            },
-          };
+          return createEndState(state, {
+            win: true,
+            timeLeft: state.timeLeft,
+          });
         }
 
-        /* =========================
-         * VALID REVEALS
-         * ========================= */
+        /* =================================================
+           WRONG ANSWER: FIND AVAILABLE CLUBS
 
-        const forcedIndexes = context.forcedClubIndexes || [];
+           IMPORTANT:
+           revealed y forcedClubIndexes contienen índices
+           originales. Por eso comparamos contra step.index,
+           nunca contra la posición del array.
+        ================================================= */
 
-        let valid = state.steps.filter((step, index) => {
-          return (
-            !state.revealed.includes(index) && !forcedIndexes.includes(index)
+        const forcedIndexes = Array.isArray(context?.forcedClubIndexes)
+          ? context.forcedClubIndexes
+          : [];
+
+        const revealedIndexes = Array.isArray(state.revealed)
+          ? state.revealed
+          : [];
+
+        const revealedSet = new Set(revealedIndexes);
+        const forcedSet = new Set(forcedIndexes);
+
+        const availableToReveal = state.steps.filter(
+          (step) => !revealedSet.has(step.index) && !forcedSet.has(step.index),
+        );
+
+        /* =================================================
+           REVEAL
+
+           probability determina el peso de cada club.
+           Los clubes con peso cero no se seleccionan mientras
+           exista algún club disponible con peso positivo.
+           Si todos los pesos son cero, se elige al azar.
+        ================================================= */
+
+        let nextRevealed = revealedIndexes;
+        let lastRevealedIndex = state.lastRevealedIndex;
+
+        if (availableToReveal.length > 0) {
+          const selectedStep = weightedRandom(
+            availableToReveal,
+            (step) => step.probability,
           );
-        });
 
-        /* no more clubs to reveal */
-        if (valid.length === 0) {
-          return {
-            phase: "END",
+          if (selectedStep && !revealedSet.has(selectedStep.index)) {
+            nextRevealed = [...revealedIndexes, selectedStep.index];
 
-            state: {
-              ...state,
-              gameOver: true,
-              gameWon: false,
-            },
-
-            result: {
-              win: false,
-
-              gameData: {
-                ...state,
-                gameOver: true,
-                gameWon: false,
-              },
-            },
-          };
+            lastRevealedIndex = selectedStep.index;
+          }
         }
 
-        /* =========================
-         * WEIGHTED PICK
-         * ========================= */
+        /* =================================================
+           LIVES
+        ================================================= */
 
-        const random = weightedRandom(valid, (step) => {
-          return step.probability ?? 0;
-        });
+        let nextLives = state.lives;
 
-        const nextLives =
-          typeof state.lives === "number" ? state.lives - 1 : state.lives;
+        if (mode?.type === "lives") {
+          nextLives = Math.max(0, Number(state.lives ?? 0) - 1);
+        }
 
         const nextState = {
           ...state,
@@ -338,47 +642,40 @@ export const careerLogic = {
           input: "",
           selectedPlayer: null,
           isValidSelection: false,
+          isSubmitting: false,
 
-          revealed: [...state.revealed, random.index],
-
-          /* IMPORTANT */
-          lastRevealedIndex: random.index,
+          revealed: nextRevealed,
+          lastRevealedIndex,
 
           lives: nextLives,
         };
 
-        /* =========================
-         * LOSE
-         * ========================= */
+        /* =================================================
+           LOSE - LIVES
+        ================================================= */
 
         if (mode?.type === "lives" && nextLives <= 0) {
-          return {
-            phase: "END",
-
-            state: {
-              ...nextState,
-              gameOver: true,
-              gameWon: false,
-            },
-
-            result: {
-              win: false,
-
-              gameData: {
-                ...nextState,
-                gameOver: true,
-                gameWon: false,
-              },
-            },
-          };
+          return createEndState(nextState, {
+            win: false,
+            timeLeft: nextState.timeLeft,
+          });
         }
+
+        /* =================================================
+           CONTINUE
+        ================================================= */
 
         return {
           state: nextState,
         };
       }
-    }
 
-    return null;
+      /* ===================================================
+         DEFAULT
+      =================================================== */
+
+      default:
+        return null;
+    }
   },
 };

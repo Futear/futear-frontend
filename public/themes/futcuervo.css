@@ -281,6 +281,22 @@
   --autocomplete-item-hover-bg: var(--secondary);
   --autocomplete-item-text: var(--white);
   --autocomplete-item-secondary-text: rgba(255, 255, 255, 0.9);
+
+  /* =========================
+🎮 TOP GAME
+========================= */
+  --top-row-bg: var(--secondary);
+  --top-row-revealed-bg: var(--primary);
+  --top-row-border: var(--primary);
+  --top-row-revealed-border: var(--primary);
+  --top-image-bg: var(--background);
+  --top-image-border: var(--background);
+  --top-text: var(--white);
+  --top-stat-text: var(--white);
+  --top-hint-bg: var(--secondary);
+  --top-hint-border: var(--primary);
+  --top-hint-icon: var(--white);
+  --top-hint-text: var(--white);
 }
 
 .dark [data-scope="futcuervo"] {
@@ -531,4 +547,20 @@
   --autocomplete-item-hover-bg: var(--primary);
   --autocomplete-item-text: var(--white);
   --autocomplete-item-secondary-text: rgba(255, 255, 255, 0.9);
+
+  /* =========================
+🎮 TOP GAME
+========================= */
+  --top-row-bg: var(--secondary);
+  --top-row-revealed-bg: var(--primary);
+  --top-row-border: var(--primary);
+  --top-row-revealed-border: var(--primary);
+  --top-image-bg: var(--background);
+  --top-image-border: var(--background);
+  --top-text: var(--white);
+  --top-stat-text: var(--white);
+  --top-hint-bg: var(--secondary);
+  --top-hint-border: var(--primary);
+  --top-hint-icon: var(--white);
+  --top-hint-text: var(--white);
 }

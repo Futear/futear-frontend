@@ -75,14 +75,20 @@
         {
           "type": "image",
           "value": "/images/formacion.png",
-          "className": "w-28 h-28",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "20",
+            "desktop": "28"
+          }
         },
         {
           "type": "image",
           "value": "/images/confederations/uefa.png",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "20"
+          }
         }
       ]
     }

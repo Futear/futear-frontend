@@ -42,6 +42,9 @@ body {
     --white: #ffffff;
     --black: #000000;
 
+    --career-scroll-thumb: var(--primary);
+    --career-scroll-track: var(--secondary);
+
     /* feedback */
     --game-feedback-correct-bg: #22c55e;
     --game-feedback-wrong-bg: #ef4444;
@@ -372,10 +375,13 @@ body {
     --white: #ffffff;
     --black: #000000;
 
+    --career-scroll-thumb: var(--primary);
+    --career-scroll-track: var(--secondary);
+
     /* =========================
     🧱 COLORES GENERALES
     ========================= */
-    --background: #111;
+    --background: #090909;
     --foreground: #e5e7eb;
     --text: var(--foreground);
 

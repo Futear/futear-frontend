@@ -1,123 +1,252 @@
-import fs from "fs";
-import path from "path";
 import { notFound } from "next/navigation";
+
 import { getAllScopes } from "@/lib/getScopes";
-import GameContainer from "@/components/game-core/GameContainer";
+import { resolveGameForScope, resolveGamesForScope } from "@/lib/resolveGames";
 import { getAllGames } from "@/lib/getAllGames";
+
+import GameContainer from "@/components/game-core/GameContainer";
 import Navbar from "@/components/layout/Navbar";
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  return getAllGames().map((game) => ({
-    gameSlug: game.gameType,
-  }));
-}
+export const dynamic = "force-dynamic";
+export const dynamicParams = true;
 
 const SITE_URL = "https://futear.app";
 
-export function generateMetadata({ params }) {
-  const gamePath = path.join(
-    process.cwd(),
-    "config/games",
-    `${params.gameSlug}.json`,
+/* =========================================================
+   STATIC PARAMS
+========================================================= */
+
+export function generateStaticParams() {
+  const params = [];
+
+  /*
+   * =====================================================
+   * FIXED / EVENT GAMES
+   * =====================================================
+   */
+
+  for (const game of getAllGames()) {
+    if (!game?.active || !game?.gameType) {
+      continue;
+    }
+
+    params.push({
+      gameSlug: game.gameType,
+    });
+  }
+
+  /*
+   * =====================================================
+   * GLOBAL ROTATING POOL
+   * =====================================================
+   */
+
+  const globalGames = resolveGamesForScope("global");
+
+  const rotating = globalGames.find((game) => game.gameType === "__rotating__");
+
+  const poolGames = rotating?.rotationConfig?.poolGames || [];
+
+  for (const game of poolGames) {
+    if (!game?.gameType) {
+      continue;
+    }
+
+    params.push({
+      gameSlug: game.gameType,
+    });
+  }
+
+  /*
+   * =====================================================
+   * DEDUPLICATE
+   * =====================================================
+   */
+
+  const unique = new Map();
+
+  for (const param of params) {
+    if (!unique.has(param.gameSlug)) {
+      unique.set(param.gameSlug, param);
+    }
+  }
+
+  return [...unique.values()];
+}
+
+/* =========================================================
+   METADATA
+========================================================= */
+
+export async function generateMetadata({ params }) {
+  const { gameSlug } = await params;
+
+  const globalScope = getAllScopes().find(
+    (scope) => scope.slug === "global" || scope.context === "global",
   );
 
-  if (!fs.existsSync(gamePath)) {
+  if (!globalScope) {
     return {};
   }
 
-  const game = JSON.parse(fs.readFileSync(gamePath, "utf-8"));
+  /*
+   * Resolver principal.
+   *
+   * Esto también encuentra juegos que pertenecen al
+   * rotating pool aunque no sean los de hoy.
+   */
+  let game = resolveGameForScope("global", gameSlug);
 
-  const globalScope = getAllScopes().find((s) => s.slug === "global");
+  /*
+   * Fallback para juegos fijos/eventos.
+   */
 
-  const gameTitle = game.presentation?.title || game.gameType;
+  if (!game) {
+    game = getAllGames().find((item) => item.gameType === gameSlug);
+  }
 
-  const title = `${gameTitle} | Futear`;
+  if (!game) {
+    return {};
+  }
+
+  const gameTitle = game.presentation?.title || game.gameType || gameSlug;
 
   const description =
     game.presentation?.description || game.objective || "Juego de fútbol";
 
-  const image = `${SITE_URL}${globalScope?.branding?.logo}`;
-
-  const url = `${SITE_URL}/games/${params.gameSlug}`;
-
   return {
-    title,
+    title: `${gameTitle} | Futear`,
 
     description,
 
     alternates: {
-      canonical: url,
+      canonical: `${SITE_URL}/games/${gameSlug}`,
     },
 
     openGraph: {
-      title,
+      title: `${gameTitle} | Futear`,
+
       description,
-      url,
+
+      url: `${SITE_URL}/games/${gameSlug}`,
+
       siteName: "Futear",
+
       locale: "es_AR",
+
       type: "website",
 
       images: [
         {
-          url: image,
+          url: `${SITE_URL}${globalScope.branding?.logo}`,
           width: 1200,
           height: 1200,
-          alt: title,
+          alt: gameTitle,
         },
       ],
     },
 
     twitter: {
       card: "summary_large_image",
-      title,
+
+      title: `${gameTitle} | Futear`,
+
       description,
-      images: [image],
+
+      images: [`${SITE_URL}${globalScope.branding?.logo}`],
     },
   };
 }
 
+/* =========================================================
+   PAGE
+========================================================= */
+
 export default async function GlobalGamePage({ params }) {
-  const { gameSlug } = params;
+  const { gameSlug } = await params;
 
-  const scopes = getAllScopes();
-  const globalScope = scopes.find((s) => s.context === "global");
+  const globalScope = getAllScopes().find(
+    (scope) => scope.slug === "global" || scope.context === "global",
+  );
 
-  if (!globalScope) notFound();
+  if (!globalScope) {
+    notFound();
+  }
 
-  const gamePath = path.join(process.cwd(), "config/games", `${gameSlug}.json`);
-  if (!fs.existsSync(gamePath)) notFound();
+  /*
+   * =====================================================
+   * RESOLVER
+   * =====================================================
+   *
+   * No pregunta si el juego es el de hoy.
+   *
+   * Solo:
+   *
+   * - fixed → existe
+   * - event → existe
+   * - rotating pool → existe
+   * - inexistente → null
+   */
 
-  const gameDefinition = JSON.parse(fs.readFileSync(gamePath, "utf-8"));
+  const gameDefinition = resolveGameForScope("global", gameSlug);
 
-  if (!gameDefinition.active) notFound();
+  if (!gameDefinition?.active) {
+    notFound();
+  }
 
-  const isRotating = gameDefinition.source === "rotating";
+  /*
+   * =====================================================
+   * ALL GAMES
+   * =====================================================
+   */
 
-  const groupKey = isRotating ? `global-rotating` : `global-fixed-${gameSlug}`;
+  const allScopeGames = resolveGamesForScope("global");
+
+  /*
+   * =====================================================
+   * GROUP KEY
+   * =====================================================
+   */
+
+  const groupKey =
+    gameDefinition.source === "rotating"
+      ? gameDefinition.groupKey || "global-pool-rotating"
+      : `global-${gameDefinition.source}-${gameSlug}`;
+
+  /*
+   * =====================================================
+   * JSON-LD
+   * =====================================================
+   */
 
   const jsonLd = {
     "@context": "https://schema.org",
+
     "@type": "Game",
+
     name: gameDefinition.presentation?.title,
+
     description: gameDefinition.presentation?.description,
+
     genre: "Sports",
-    url: `https://futear.app/games/${gameSlug}`,
+
+    url: `${SITE_URL}/games/${gameSlug}`,
   };
 
   return (
     <>
       <Navbar />
+
       <div className="h-screen pt-[56px] md:pt-[64px]">
         <GameContainer
           gameDefinition={gameDefinition}
+          allScopeGames={allScopeGames}
           groupKey={groupKey}
           scope={globalScope}
-          scopeId={null}
           context="global"
           homeUrl="/"
         />
+
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

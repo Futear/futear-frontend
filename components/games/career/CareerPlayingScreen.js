@@ -1,11 +1,25 @@
 "use client";
 
+import { useCallback } from "react";
+
 import PlayerAutocomplete from "@/components/player-autocomplete";
+
 import GameModeIndicator from "@/components/GameModeIndicator";
+
 import CareerTimeline from "./CareerTimeline";
 
-export default function CareerPlayingScreen({ game, cachedPlayers }) {
-  const state = game.state;
+export default function CareerPlayingScreen({
+  game,
+  cachedPlayers = [],
+
+  /*
+
+* SEARCH
+  */
+  useGlobalSearch = false,
+  fetchPlayers,
+}) {
+  const state = game?.state;
 
   if (!state) {
     return null;
@@ -15,132 +29,255 @@ export default function CareerPlayingScreen({ game, cachedPlayers }) {
     steps = [],
     revealed = [],
     input = "",
-
     selectedPlayer = null,
     isSubmitting = false,
+    gameOver = false,
+    isValidSelection = false,
   } = state;
 
-  const mode = game.mode;
+  const mode = game?.mode;
+  const dispatch = game?.dispatch;
 
-  /* =========================
-     SORTED STEPS
-  ========================= */
+  if (!dispatch) {
+    return null;
+  }
+
+  /* =========================================================
+SORTED STEPS
+=========================================================
+Solo ordenamos para visualización.
+
+
+ IMPORTANTE:
+ Cada step conserva su `index` original generado por
+ careerLogic, por lo que revealed/lastRevealedIndex
+ siguen funcionando correctamente.
+
+
+========================================================= */
 
   const sortedSteps = [...steps].sort((a, b) => {
-    const aDate = a.from ? new Date(a.from).getTime() : 0;
-
-    const bDate = b.from ? new Date(b.from).getTime() : 0;
+    const aDate = a?.from ? new Date(a.from).getTime() : 0;
+    const bDate = b?.from ? new Date(b.from).getTime() : 0;
 
     return aDate - bDate;
   });
 
-  const half = Math.ceil(sortedSteps.length / 2);
+  /* =========================================================
+TIME END
+========================================================= */
+
+  const handleTimeEnd = useCallback(() => {
+    if (gameOver) {
+      return;
+    }
+
+    dispatch({
+      type: "TIME_END",
+    });
+  }, [dispatch, gameOver]);
+
+  /* =========================================================
+INPUT
+========================================================= */
+
+  const handleInputChange = useCallback(
+    (value) => {
+      if (gameOver || isSubmitting) {
+        return;
+      }
+
+      dispatch({
+        type: "SET_INPUT",
+        payload: value,
+      });
+    },
+    [dispatch, gameOver, isSubmitting],
+  );
+
+  /* =========================================================
+PLAYER SELECT
+========================================================= */
+
+  const handlePlayerSelect = useCallback(
+    (player) => {
+      if (gameOver || isSubmitting) {
+        return;
+      }
+
+      dispatch({
+        type: "SET_PLAYER",
+        payload: player,
+      });
+    },
+    [dispatch, gameOver, isSubmitting],
+  );
+
+  /* =========================================================
+VALID SELECTION
+========================================================= */
+
+  const handleValidSelectionChange = useCallback(
+    (valid) => {
+      if (gameOver || isSubmitting) {
+        return;
+      }
+
+      dispatch({
+        type: "SET_VALID_SELECTION",
+        payload: valid,
+      });
+    },
+    [dispatch, gameOver, isSubmitting],
+  );
+
+  /* =========================================================
+SUBMIT
+========================================================= */
+
+  const handleSubmit = useCallback(() => {
+    if (gameOver || isSubmitting || !selectedPlayer) {
+      return;
+    }
+
+    dispatch({
+      type: "SUBMIT",
+    });
+  }, [dispatch, gameOver, isSubmitting, selectedPlayer]);
 
   return (
     <div className="h-full flex flex-col lg:flex-row w-full bg-[var(--background)]">
-      {/* TIMELINE */}
+      {/* =====================================================
+TIMELINE
+===================================================== */}
+
       <div
         className="
-    h-[65%]
-    lg:h-full
-    lg:w-1/2
-    flex
-    items-center
-    justify-center
-    overflow-y-auto
-    px-4
-  "
+      h-[65%]
+      lg:h-full
+      lg:w-1/2
+      flex
+      items-center
+      justify-center
+      overflow-y-auto
+      px-4
+    "
       >
         <CareerTimeline
-          steps={steps}
+          steps={sortedSteps}
           revealed={revealed}
           lastRevealedIndex={state.lastRevealedIndex}
         />
       </div>
 
-      {/* RIGHT PANEL */}
-      <div className="h-[35%] lg:w-1/2 flex flex-col justify-center items-center p-6 lg:h-full bg-[var(--panel-bg)]">
+      {/* =====================================================
+      RIGHT PANEL
+  ===================================================== */}
+
+      <div
+        className="
+      h-[35%]
+      lg:w-1/2
+      flex
+      flex-col
+      justify-center
+      items-center
+      p-6
+      lg:h-full
+      bg-[var(--panel-bg)]
+    "
+      >
         <div className="w-full max-w-md">
-          <h3 className="text-2xl lg:text-4xl font-bold text-center mb-4 lg:mb-6 text-[var(--panel-title)]">
+          {/* =================================================
+          TITLE
+      ================================================= */}
+
+          <h3
+            className="
+          text-2xl
+          lg:text-4xl
+          font-bold
+          text-center
+          mb-4
+          lg:mb-6
+          text-[var(--panel-title)]
+        "
+          >
             ¿Quién es?
           </h3>
 
-          {/* MODE */}
+          {/* =================================================
+          GAME MODE
+      ================================================= */}
+
           <div className="flex justify-center mb-4 lg:mb-6">
             <GameModeIndicator
               mode={mode}
-              state={state}
-              onTimeEnd={() => {
-                game.dispatch({
-                  type: "TIME_END",
-                });
-              }}
+              lives={state.lives}
+              startedAt={state.startedAt}
+              timeLeft={state.timeLeft}
+              onTimeEnd={handleTimeEnd}
             />
           </div>
 
-          {/* INFO */}
+          {/* =================================================
+          INFO
+      ================================================= */}
+
           <div className="text-center mb-4">
             <p className="text-sm lg:text-base text-[var(--panel-text)]">
               Adivina el jugador por su trayectoria
             </p>
           </div>
 
-          {/* INPUT */}
-          <div className="space-y-4 bg-[var(--panel-card-bg)] p-4 rounded-xl shadow-lg">
+          {/* =================================================
+          INPUT
+      ================================================= */}
+
+          <div
+            className="
+          space-y-4
+          bg-[var(--panel-card-bg)]
+          p-4
+          rounded-xl
+          shadow-lg
+        "
+          >
             <PlayerAutocomplete
               value={input}
-              onChange={(value) =>
-                game.dispatch({
-                  type: "SET_INPUT",
-                  payload: value,
-                })
-              }
-              cachedPlayers={cachedPlayers || []}
-              disabled={state.gameOver || isSubmitting}
-              autoFocus={true}
+              onChange={handleInputChange}
+              cachedPlayers={cachedPlayers}
+              disabled={gameOver || isSubmitting}
+              autoFocus
               placeholder="Escribe el nombre del jugador..."
-              onPlayerSelect={(player) => {
-                game.dispatch({
-                  type: "SET_PLAYER",
-                  payload: player,
-                });
-              }}
-              onSubmitTrigger={() => {
-                if (!state.gameOver && selectedPlayer) {
-                  game.dispatch({
-                    type: "SUBMIT",
-                  });
-                }
-              }}
-              onValidSelectionChange={(valid) => {
-                game.dispatch({
-                  type: "SET_VALID_SELECTION",
-                  payload: valid,
-                });
-              }}
-              fetchPlayers={({ query }) => {
-                if (!query) return [];
-
-                const q = query.toLowerCase();
-
-                return (cachedPlayers || [])
-                  .filter(
-                    (p) =>
-                      p?.fullName?.toLowerCase()?.includes(q) ||
-                      p?.shortName?.toLowerCase()?.includes(q),
-                  )
-                  .slice(0, 8);
-              }}
+              onPlayerSelect={handlePlayerSelect}
+              onSubmitTrigger={handleSubmit}
+              onValidSelectionChange={handleValidSelectionChange}
+              useGlobalSearch={useGlobalSearch}
+              fetchPlayers={fetchPlayers}
             />
 
             <button
-              onClick={() =>
-                game.dispatch({
-                  type: "SUBMIT",
-                })
+              type="button"
+              onClick={handleSubmit}
+              disabled={
+                gameOver || isSubmitting || !selectedPlayer || !isValidSelection
               }
-              disabled={state.gameOver || !selectedPlayer || isSubmitting}
-              className="w-full py-1.5 md:py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed font-medium transition-colors hover:opacity-90 text-xs md:text-base bg-[var(--panel-button-bg)] text-[var(--panel-button-text)]"
+              className="
+            w-full
+            py-1.5
+            md:py-2
+            rounded-lg
+            disabled:opacity-50
+            disabled:cursor-not-allowed
+            font-medium
+            transition-colors
+            hover:opacity-90
+            text-xs
+            md:text-base
+            bg-[var(--panel-button-bg)]
+            text-[var(--panel-button-text)]
+          "
             >
               {isSubmitting ? "Validando..." : "Confirmar Respuesta"}
             </button>

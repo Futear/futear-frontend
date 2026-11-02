@@ -161,10 +161,6 @@ export const teamBuilderLogic = {
     // ✅ FIX MODES
     let extraModeState = {};
 
-    if (mode?.type === "time") {
-      extraModeState.timeLeft = mode.baseValue || 60;
-    }
-
     if (mode?.type === "lives") {
       extraModeState.lives = mode.baseValue ?? 3;
     }
@@ -178,7 +174,7 @@ export const teamBuilderLogic = {
     return {
       state: {
         positions: formationData.positions.map((p) => ({
-          id: crypto.randomUUID(),
+          id: Date.now().toString() + Math.random(),
           position: p,
           player: null,
           target: null,
@@ -221,6 +217,7 @@ export const teamBuilderLogic = {
     }
 
     if (action.type === "TIME_END") {
+      console.log("END -> TIME");
       return {
         phase: "END",
         result: buildEndResult({
@@ -288,6 +285,7 @@ export const teamBuilderLogic = {
         };
 
         if (newState.lives !== null && newState.lives <= 0) {
+          console.log("END -> LIVES");
           return {
             phase: "END",
             result: buildEndResult({
@@ -367,6 +365,7 @@ export const teamBuilderLogic = {
 
         // 🔥 MISMO COMPORTAMIENTO QUE PLAYER
         if (newLives !== null && newLives <= 0) {
+          console.log("END -> LIVES");
           return {
             phase: "END",
             result: buildEndResult({
@@ -384,6 +383,7 @@ export const teamBuilderLogic = {
       }
 
       // ✅ WIN
+      console.log("END -> WIN");
       return {
         phase: "END",
         result: buildEndResult({
@@ -423,6 +423,7 @@ export const teamBuilderLogic = {
       };
 
       if (newState.lives !== null && newState.lives <= 0) {
+        console.log("END -> LIVES");
         return {
           phase: "END",
           result: buildEndResult({
@@ -521,6 +522,7 @@ function assignPlayer({ state, context, player, position, datasets }) {
     }
 
     // ✅ SI NO HAY COACH → WIN
+    console.log("END -> WIN");
     return {
       phase: "END",
       result: buildEndResult({

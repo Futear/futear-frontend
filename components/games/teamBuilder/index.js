@@ -1,100 +1,106 @@
 "use client";
 
-import { useEffect, useCallback } from "react";
+import { useCallback } from "react";
+
 import TeamGameScreen from "@/components/screens/TeamGameScreen";
 import TeamField from "@/components/screens/TeamField";
 import EndScreen from "@/components/screens/EndScreen";
-import { now } from "@/lib/date/now";
 
-/* ========================= */
-/* 🎮 PLAYING */
-/* ========================= */
+/* =========================
+   🎮 PLAYING
+========================= */
 
 export function Playing({
   game,
   gameDefinition,
+
   cachedPlayers = [],
   cachedCoaches = [],
-  isGlobal = false,
+
+  /* SEARCH */
+  useGlobalSearch = false,
+  fetchPlayers,
+  fetchCoaches,
+
   context,
 }) {
   const state = game?.state || {};
+
+  // El DT solo existe visualmente en el contexto de club.
+  const hideCoach = context !== "club";
 
   const onPlayerSubmit = useCallback(
     (e) => {
       e?.preventDefault?.();
 
-      const result = game.dispatch({
+      return game.dispatch({
         type: "SUBMIT_PLAYER",
       });
-
-      return result; // 🔥 CLAVE
     },
     [game],
   );
 
   const onPlayerInputChange = useCallback(
     (value) => {
-      game.dispatch({ type: "SET_INPUT", payload: value });
+      game.dispatch({
+        type: "SET_INPUT",
+        payload: value,
+      });
     },
     [game],
   );
 
   const onPositionSelect = useCallback(
     (position) => {
-      game.dispatch({ type: "SELECT_POSITION", payload: position });
+      game.dispatch({
+        type: "SELECT_POSITION",
+        payload: position,
+      });
     },
     [game],
   );
 
   const onConfirmPosition = useCallback(() => {
-    game.dispatch({ type: "CONFIRM_POSITION" });
+    game.dispatch({
+      type: "CONFIRM_POSITION",
+    });
   }, [game]);
 
   const onCoachInputChange = useCallback(
     (value) => {
-      game.dispatch({ type: "SET_COACH_INPUT", payload: value });
+      game.dispatch({
+        type: "SET_COACH_INPUT",
+        payload: value,
+      });
     },
     [game],
   );
 
   const onCoachSubmit = useCallback(() => {
-    game.dispatch({ type: "SUBMIT_COACH" });
+    game.dispatch({
+      type: "SUBMIT_COACH",
+    });
   }, [game]);
-
-  const formatTime = useCallback((t) => {
-    const min = Math.floor(t / 60);
-    const sec = String(t % 60).padStart(2, "0");
-    return `${min}:${sec}`;
-  }, []);
-
-  const elapsed =
-    state.startedAt && game.phase === "playing"
-      ? Math.floor((now() - state.startedAt) / 1000)
-      : state.duration || 0;
 
   const onPlayerSelect = useCallback(
     (player) => {
-      game.dispatch({ type: "SET_CURRENT_PLAYER", payload: player });
+      game.dispatch({
+        type: "SET_CURRENT_PLAYER",
+        payload: player,
+      });
     },
     [game],
   );
-
-  if (context === "global" || "competition") isGlobal = true;
-  const isCompetition = context === "competition";
-  const hideCoach = isCompetition;
 
   return (
     <TeamGameScreen
       gameDefinition={gameDefinition}
       gameType={gameDefinition.gameType}
       mode={game.mode}
-      state={state}
+      startedAt={state.startedAt}
       lives={state.lives}
       errors={state.errors}
-      elapsedTime={elapsed}
       timeLeft={state.timeLeft}
-      formatTime={formatTime}
       formation={state.formation}
       positions={state.positions || []}
       currentTarget={state.currentTarget}
@@ -108,46 +114,54 @@ export function Playing({
       selectedPosition={state.selectedPosition}
       onPositionSelect={onPositionSelect}
       onConfirmPosition={onConfirmPosition}
-      gameOver={game.phase === "end"}
-      gameWon={game.result?.win}
+      gameOver={game?.phase === "end"}
+      gameWon={game?.result?.win}
       cachedPlayers={cachedPlayers}
       cachedCoaches={cachedCoaches}
       positionErrorMessage={state.positionErrorMessage}
       onCoachInputChange={onCoachInputChange}
       onCoachSubmit={onCoachSubmit}
-      coachInput={state.coachInput}
-      needsCoach={state.needsCoach}
-      coach={state.coach}
-      isGlobal={isGlobal} // 🔥
+      coachInput={state.coachInput || ""}
+      needsCoach={hideCoach ? false : state.needsCoach}
+      coach={hideCoach ? null : state.coach}
+      /* SEARCH */
+      useGlobalSearch={useGlobalSearch}
+      fetchPlayers={fetchPlayers}
+      fetchCoaches={fetchCoaches}
       hideCoach={hideCoach}
       context={context}
-      onPlayerSelect={onPlayerSelect} // ✅ ESTE FALTABA
-      game={game} // 🔥 PASAMOS EL OBJETO COMPLETO PARA DISPATCH DESDE EL SCREEN
+      onPlayerSelect={onPlayerSelect}
+      game={game}
     />
   );
 }
 
-/* ========================= */
-/* 🏁 END */
-/* ========================= */
+/* =========================
+   🏁 END
+========================= */
 
 export function End({ result, state, homeUrl, context }) {
   if (!state) return null;
 
-  const possiblePlayers = state?.possiblePlayersOnFail || [];
-  const possibleCoaches = state?.possibleCoachesOnFail || [];
+  const possiblePlayers = state.possiblePlayersOnFail || [];
+  const possibleCoaches = state.possibleCoachesOnFail || [];
 
   const total = state.positions?.length || 0;
-  const completed = state.positions?.filter((p) => p.player)?.length || 0;
 
-  const formatTime = (t) => {
-    const min = Math.floor(t / 60);
-    const sec = String(t % 60).padStart(2, "0");
+  const completed =
+    state.positions?.filter((position) => position.player).length || 0;
+
+  // El DT solo se muestra en el contexto de club.
+  const hideCoach = context !== "club";
+
+  const formatTime = (time) => {
+    if (time === null || time === undefined) return "—";
+
+    const min = Math.floor(time / 60);
+    const sec = String(time % 60).padStart(2, "0");
+
     return `${min}:${sec}`;
   };
-
-  const isCompetition = context === "competition";
-  const hideCoach = isCompetition;
 
   return (
     <EndScreen
@@ -159,7 +173,7 @@ export function End({ result, state, homeUrl, context }) {
           <TeamField
             formation={state.formation}
             positions={state.positions || []}
-            coach={state.coach}
+            coach={hideCoach ? null : state.coach}
             hideCoach={hideCoach}
           />
         </div>
@@ -184,14 +198,15 @@ export function End({ result, state, homeUrl, context }) {
           show: state.lives !== null && state.lives !== undefined,
         },
         {
-          label: "Ténico",
+          label: "Director técnico",
           value: state.coach ? "Sí" : "No",
+          show: !hideCoach,
         },
       ]}
       extraContent={
         !result?.win && (
           <>
-            {/* PLAYERS */}
+            {/* JUGADORES POSIBLES */}
             {possiblePlayers.length > 0 && (
               <div className="rounded-lg bg-[var(--secondary)] dark:bg-[var(--primary)] p-1.5 sm:p-2 mt-3 sm:mt-4 w-full">
                 <h3 className="text-xs sm:text-base font-bold mb-1 sm:mb-2 text-white text-center">
@@ -209,8 +224,8 @@ export function End({ result, state, homeUrl, context }) {
                           <div className="absolute -top-1 -right-1 w-3 h-3 sm:w-5 sm:h-5 rounded-full border md:border-2 border-[var(--secondary)] bg-white z-10 p-0.5">
                             <img
                               src={state.currentTarget.logoUrl}
-                              alt={state.currentTarget.name}
-                              className="object-cover w-full h-full"
+                              alt={state.currentTarget.name || "Escudo"}
+                              className="object-contain w-full h-full"
                             />
                           </div>
                         )}
@@ -219,7 +234,9 @@ export function End({ result, state, homeUrl, context }) {
                           {player.profileImage ? (
                             <img
                               src={player.profileImage}
-                              alt={player.fullName}
+                              alt={
+                                player.fullName || player.shortName || "Jugador"
+                              }
                               className="object-cover w-full h-full"
                             />
                           ) : (
@@ -231,7 +248,7 @@ export function End({ result, state, homeUrl, context }) {
                       </div>
 
                       <span className="text-[9px] sm:text-xs font-semibold text-white text-center leading-tight">
-                        {player.shortName}
+                        {player.shortName || player.fullName}
                       </span>
 
                       {player.positions?.length > 0 && (
@@ -245,8 +262,8 @@ export function End({ result, state, homeUrl, context }) {
               </div>
             )}
 
-            {/* COACHES */}
-            {possibleCoaches.length > 0 && (
+            {/* TÉCNICOS POSIBLES: SOLO EN CONTEXTO CLUB */}
+            {!hideCoach && possibleCoaches.length > 0 && (
               <div className="rounded-lg bg-[var(--secondary)] dark:bg-[var(--primary)] p-1.5 sm:p-2 mt-3 sm:mt-4 w-full">
                 <h3 className="text-xs sm:text-base font-bold mb-1 sm:mb-2 text-white text-center">
                   Técnicos posibles
@@ -259,7 +276,7 @@ export function End({ result, state, homeUrl, context }) {
                         {coach.profileImage ? (
                           <img
                             src={coach.profileImage}
-                            alt={coach.fullName}
+                            alt={coach.fullName || coach.shortName || "Técnico"}
                             className="object-cover w-full h-full"
                           />
                         ) : (
@@ -270,7 +287,7 @@ export function End({ result, state, homeUrl, context }) {
                       </div>
 
                       <span className="text-[9px] sm:text-xs font-semibold text-white text-center leading-tight">
-                        {coach.shortName}
+                        {coach.shortName || coach.fullName}
                       </span>
                     </div>
                   ))}

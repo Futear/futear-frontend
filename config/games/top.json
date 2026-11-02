@@ -15,7 +15,7 @@
     "scopes": []
   },
 
-  "datasets": [],
+  "datasets": ["players", "coaches"],
 
   "modes": [
     {
@@ -46,15 +46,20 @@
         {
           "type": "icon",
           "value": "ListOrdered",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
         },
-
         {
           "type": "icon",
           "value": "Crown",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "16"
+          }
         }
       ]
     }

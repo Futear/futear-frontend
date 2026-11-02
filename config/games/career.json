@@ -6,7 +6,11 @@
   "entityType": "player",
 
   "active": true,
-  "needsContent": true,
+  "content": {
+    "enabled": true,
+    "source": "manual",
+    "scopes": []
+  },
 
   "datasets": ["players"],
 
@@ -48,16 +52,21 @@
       "layers": [
         {
           "type": "icon",
-          "value": "Repeat",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "value": "Shield",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
         },
-
         {
           "type": "icon",
-          "value": "Shield",
-          "className": "w-20 h-20",
-          "filter": "secondary"
+          "value": "Repeat",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
         }
       ]
     }

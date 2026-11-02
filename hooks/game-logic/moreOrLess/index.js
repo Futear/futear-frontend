@@ -1,9 +1,43 @@
 import { now } from "@/lib/date/now";
 import { getComparisonStat } from "./config";
 
-import { getPlayerStatValue, getRandomPlayer, buildEndResult } from "./helpers";
+import {
+  getPlayerStatValue,
+  getPlayerActionImage,
+  getRandomPlayer,
+  buildEndResult,
+} from "./helpers";
 
-const TARGET_SCORE = 5;
+const TARGET_SCORE = 20;
+
+/**
+ * Devuelve solamente jugadores con actionImage válida.
+ * No consulta ni utiliza profileImage.
+ */
+function filterPlayersWithActionImage(players = []) {
+  if (!Array.isArray(players)) return [];
+
+  return players.filter((player) => {
+    return Boolean(player?._id && getPlayerActionImage(player));
+  });
+}
+
+/**
+ * Prioriza el contenido generado.
+ * Si no contiene jugadores válidos, utiliza datasets.players,
+ * pero vuelve a aplicar obligatoriamente el filtro de imágenes.
+ */
+function getEligiblePlayers(datasets, content) {
+  const contentPlayers = filterPlayersWithActionImage(
+    content?.payload?.players,
+  );
+
+  if (contentPlayers.length > 0) {
+    return contentPlayers;
+  }
+
+  return filterPlayersWithActionImage(datasets?.players);
+}
 
 /* =========================
    BUILD NEXT ROUND
@@ -24,10 +58,7 @@ function buildNextRound(players, currentPlayer, statKey, recentPlayerIds = []) {
 
 export const moreOrLessLogic = {
   setup({ datasets, gameDefinition, mode, content }) {
-    const playersSource = content?.payload?.players?.length
-      ? content.payload.players
-      : datasets.players || [];
-
+    const playersSource = getEligiblePlayers(datasets, content);
     const statConfig = getComparisonStat(gameDefinition.gameType);
 
     const firstPlayer = getRandomPlayer(playersSource, [], statConfig.key);
@@ -36,7 +67,7 @@ export const moreOrLessLogic = {
       playersSource,
       [firstPlayer?._id],
       statConfig.key,
-      [firstPlayer?._id],
+      [firstPlayer?._id].filter(Boolean),
     );
 
     const initialLives = mode?.type === "lives" ? (mode.baseValue ?? 3) : null;
@@ -85,10 +116,10 @@ export const moreOrLessLogic = {
   },
 
   resolver({ action, state, context, datasets, content }) {
-    const resolvePlayers = (datasets, content) =>
-      content?.payload?.players?.length
-        ? content.payload.players
-        : datasets.players || [];
+    const resolvePlayers = () => {
+      return getEligiblePlayers(datasets, content);
+    };
+
     /* =========================
        TIME END
     ========================= */
@@ -96,16 +127,12 @@ export const moreOrLessLogic = {
     if (action.type === "TIME_END") {
       return {
         phase: "END",
-
         result: buildEndResult({
           state: {
             ...state,
-
             finishedAt: now(),
-
             duration: Math.floor((now() - state.startedAt) / 1000),
           },
-
           win: state.score > 0,
         }),
       };
@@ -119,17 +146,28 @@ export const moreOrLessLogic = {
       if (!state.pendingResult?.correct) {
         return {
           phase: "END",
-
           result: buildEndResult({
             state: {
               ...state,
-
               finishedAt: now(),
-
               duration: Math.floor((now() - state.startedAt) / 1000),
             },
-
             win: false,
+          }),
+        };
+      }
+
+      // Victoria: terminar después de mostrar la animación.
+      if (state.pendingResult?.win) {
+        return {
+          phase: "END",
+          result: buildEndResult({
+            state: {
+              ...state,
+              finishedAt: now(),
+              duration: Math.floor((now() - state.startedAt) / 1000),
+            },
+            win: true,
           }),
         };
       }
@@ -137,12 +175,9 @@ export const moreOrLessLogic = {
       return {
         state: {
           ...state,
-
           isCountingAnimation: false,
-
           isCarouselAnimation: true,
         },
-
         context,
       };
     }
@@ -159,11 +194,9 @@ export const moreOrLessLogic = {
           ...state,
 
           currentPlayer: state.nextPlayer,
-
           nextPlayer: state.queuedPlayer,
 
           currentValue: state.nextValue,
-
           nextValue: getPlayerStatValue(state.queuedPlayer, statKey),
 
           recentPlayerIds: [...state.recentPlayerIds, state.queuedPlayer?._id]
@@ -171,17 +204,12 @@ export const moreOrLessLogic = {
             .slice(-12),
 
           showRightPlayerStats: false,
-
           isCountingAnimation: false,
-
           isCarouselAnimation: false,
-
           isLocked: false,
 
           feedback: null,
-
           queuedPlayer: null,
-
           pendingResult: null,
         },
 
@@ -200,10 +228,21 @@ export const moreOrLessLogic = {
       };
     }
 
+    // No procesar una respuesta si falta algún jugador válido.
+    if (
+      !state.currentPlayer ||
+      !state.nextPlayer ||
+      !getPlayerActionImage(state.currentPlayer) ||
+      !getPlayerActionImage(state.nextPlayer)
+    ) {
+      return {
+        state,
+        context,
+      };
+    }
+
     const guess = action.payload;
-
     const currentValue = state.currentValue;
-
     const nextValue = state.nextValue;
 
     /* =========================
@@ -228,19 +267,14 @@ export const moreOrLessLogic = {
           ...state,
 
           errors: state.errors + 1,
-
           streak: 0,
-
           lives: newLives,
 
           finishedAt: now(),
-
           duration: Math.floor((now() - state.startedAt) / 1000),
 
           showRightPlayerStats: true,
-
           isCountingAnimation: true,
-
           isLocked: true,
 
           pendingResult: {
@@ -251,7 +285,7 @@ export const moreOrLessLogic = {
           feedback: {
             show: true,
             correct,
-            message: correct ? "Correcto" : "Incorrecto",
+            message: "Incorrecto",
           },
 
           queuedPlayer: null,
@@ -262,59 +296,86 @@ export const moreOrLessLogic = {
     }
 
     /* =========================
-   CORRECT
-========================= */
+       CORRECT
+    ========================= */
 
     const newScore = state.score + 1;
 
+    // Último punto: terminar al finalizar la animación.
     if (newScore >= TARGET_SCORE) {
       return {
-        phase: "END",
+        state: {
+          ...state,
 
-        result: buildEndResult({
-          state: {
-            ...state,
+          score: newScore,
+          streak: state.streak + 1,
 
-            score: newScore,
+          finishedAt: now(),
+          duration: Math.floor((now() - state.startedAt) / 1000),
 
-            streak: state.streak + 1,
+          showRightPlayerStats: true,
+          isCountingAnimation: true,
+          isLocked: true,
 
-            finishedAt: now(),
+          queuedPlayer: null,
 
-            duration: Math.floor((now() - state.startedAt) / 1000),
+          pendingResult: {
+            correct: true,
+            guess,
+            win: true,
           },
 
-          win: true,
-        }),
+          feedback: {
+            show: true,
+            correct: true,
+            message: "Correcto",
+          },
+        },
+
+        context,
       };
     }
 
     const nextRoundPlayer = buildNextRound(
-      resolvePlayers(datasets, content),
+      resolvePlayers(),
       state.nextPlayer,
       context.statConfig.key,
       state.recentPlayerIds,
     );
 
+    // Si no hay otro jugador con actionImage válido,
+    // finalizamos la partida sin introducir un jugador inválido.
     if (!nextRoundPlayer) {
       return {
-        phase: "END",
+        state: {
+          ...state,
 
-        result: buildEndResult({
-          state: {
-            ...state,
+          score: newScore,
+          streak: state.streak + 1,
 
-            score: newScore,
+          finishedAt: now(),
+          duration: Math.floor((now() - state.startedAt) / 1000),
 
-            streak: state.streak + 1,
+          showRightPlayerStats: true,
+          isCountingAnimation: true,
+          isLocked: true,
 
-            finishedAt: now(),
+          queuedPlayer: null,
 
-            duration: Math.floor((now() - state.startedAt) / 1000),
+          pendingResult: {
+            correct: true,
+            guess,
+            win: true,
           },
 
-          win: true,
-        }),
+          feedback: {
+            show: true,
+            correct: true,
+            message: "Correcto",
+          },
+        },
+
+        context,
       };
     }
 
@@ -323,25 +384,22 @@ export const moreOrLessLogic = {
         ...state,
 
         score: newScore,
-
         streak: state.streak + 1,
 
         duration: Math.floor((now() - state.startedAt) / 1000),
 
         showRightPlayerStats: true,
-
         isCountingAnimation: true,
-
         isLocked: true,
 
         pendingResult: {
-          correct,
+          correct: true,
           guess,
         },
 
         feedback: {
           show: true,
-          correct,
+          correct: true,
           message: "Correcto",
         },
 

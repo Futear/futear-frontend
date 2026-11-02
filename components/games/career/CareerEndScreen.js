@@ -1,13 +1,87 @@
 "use client";
 
 import EndScreen from "@/components/screens/EndScreen";
-
 import CareerTimeline from "./CareerTimeline";
 import { now } from "@/lib/date/now";
 
+function getFinalTime(state) {
+  if (!state) {
+    return 0;
+  }
+
+  /*
+   * =========================================================
+   * TIME MODE
+   * =========================================================
+   *
+   * En modo tiempo el juego tiene un límite explícito.
+   *
+   * Si terminó porque llegó a cero:
+   *   timeLeft === 0
+   *
+   * Si ganó antes:
+   *   calculamos cuánto tiempo transcurrió.
+   *
+   * No usamos simplemente now() siempre porque el resultado
+   * puede renderizarse unos segundos después de que terminó
+   * la partida.
+   */
+  if (state.gameMode === "time") {
+    const initialTime = Number(state.initialTime);
+
+    if (
+      Number.isFinite(initialTime) &&
+      Number.isFinite(Number(state.timeLeft))
+    ) {
+      return Math.max(0, initialTime - Number(state.timeLeft));
+    }
+
+    if (state.startedAt && state.endedAt) {
+      return Math.max(
+        0,
+        Math.floor((Number(state.endedAt) - Number(state.startedAt)) / 1000),
+      );
+    }
+
+    if (state.startedAt) {
+      return Math.max(0, Math.floor((now() - Number(state.startedAt)) / 1000));
+    }
+
+    return 0;
+  }
+
+  /*
+   * =========================================================
+   * NORMAL / LIVES
+   * =========================================================
+   *
+   * Para estos modos no existe contador de tiempo del juego.
+   * Mostramos la duración real de la partida si tenemos
+   * startedAt + endedAt.
+   */
+  if (state.startedAt && state.endedAt) {
+    return Math.max(
+      0,
+      Math.floor((Number(state.endedAt) - Number(state.startedAt)) / 1000),
+    );
+  }
+
+  /*
+   * Fallback para estados viejos que todavía no tengan
+   * endedAt.
+   */
+  if (state.startedAt) {
+    return Math.max(0, Math.floor((now() - Number(state.startedAt)) / 1000));
+  }
+
+  return 0;
+}
+
 function formatTime(seconds = 0) {
-  const min = Math.floor(seconds / 60);
-  const sec = String(seconds % 60).padStart(2, "0");
+  const safeSeconds = Math.max(0, Number(seconds) || 0);
+
+  const min = Math.floor(safeSeconds / 60);
+  const sec = String(safeSeconds % 60).padStart(2, "0");
 
   return `${min}:${sec}`;
 }
@@ -21,15 +95,32 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
     player,
     steps = [],
     revealed = [],
-    gameWon,
-    gameMode,
+    gameWon = false,
+    gameMode = "normal",
     startedAt,
+    endedAt,
+    lives,
+    maxLives,
+    timeLeft,
+    initialTime,
   } = state;
 
-  const finalTime = startedAt ? Math.floor((now() - startedAt) / 1000) : 0;
+  /*
+   * =========================================================
+   * FINAL TIME
+   * =========================================================
+   */
+  const finalTime = getFinalTime(state);
 
+  /*
+   * =========================================================
+   * PLAYER DATA
+   * =========================================================
+   */
   const positions =
-    player?.positions?.map((p) => (typeof p === "string" ? p : p?.name)) || [];
+    player?.positions
+      ?.map((p) => (typeof p === "string" ? p : p?.name))
+      .filter(Boolean) || [];
 
   const nationalities =
     player?.nationalities || (player?.nationality ? [player.nationality] : []);
@@ -42,12 +133,29 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
 
   const stats = player?.stats || {};
 
+  /*
+   * =========================================================
+   * SAFE RESULT
+   * =========================================================
+   *
+   * EndScreen sigue recibiendo el result original generado
+   * por careerLogic.
+   */
+  const finalResult = result || {
+    win: Boolean(gameWon),
+    gameData: state,
+  };
+
   return (
     <EndScreen
-      result={result}
+      result={finalResult}
       homeUrl={homeUrl}
       mobilePanelHeight={55}
-      /* ================= LEFT ================= */
+      /*
+       * =====================================================
+       * LEFT
+       * =====================================================
+       */
       left={
         <div
           className="
@@ -82,7 +190,12 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             >
               <img
                 src={player.profileImage}
-                alt={player.fullName}
+                alt={
+                  player.fullName ||
+                  player.shortName ||
+                  player.name ||
+                  "Jugador"
+                }
                 className="w-full h-full object-cover"
                 width={128}
                 height={128}
@@ -106,17 +219,27 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
           </div>
         </div>
       }
-      /* ================= RIGHT TABLE ================= */
+      /*
+       * =====================================================
+       * RIGHT TABLE
+       * =====================================================
+       */
       rightStats={
         <>
-          {/* JUGADOR */}
+          {/* ===============================================
+              JUGADOR
+              =============================================== */}
           <tr>
             <td className="py-2 font-semibold">Jugador</td>
 
-            <td className="py-2 text-right">{player?.fullName || "-"}</td>
+            <td className="py-2 text-right">
+              {player?.fullName || player?.shortName || player?.name || "-"}
+            </td>
           </tr>
 
-          {/* NACIONALIDADES */}
+          {/* ===============================================
+              NACIONALIDADES
+              =============================================== */}
           {nationalities.length > 0 && (
             <tr>
               <td className="py-2 font-semibold">Nacionalidad</td>
@@ -128,8 +251,15 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
 
                     const flag = typeof n === "object" ? n?.flagImage : null;
 
+                    if (!name) {
+                      return null;
+                    }
+
                     return (
-                      <div key={i} className="flex items-center gap-1">
+                      <div
+                        key={`${name}-${i}`}
+                        className="flex items-center gap-1"
+                      >
                         {flag && (
                           <img
                             src={flag}
@@ -147,7 +277,9 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* POSICIONES */}
+          {/* ===============================================
+              POSICIONES
+              =============================================== */}
           {positions.length > 0 && (
             <tr>
               <td className="py-2 font-semibold">Posición</td>
@@ -156,7 +288,9 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* CLUB */}
+          {/* ===============================================
+              CLUB
+              =============================================== */}
           {currentClub && (
             <tr>
               <td className="py-2 font-semibold">Club</td>
@@ -165,8 +299,10 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* GOLES */}
-          {stats.goals !== undefined && (
+          {/* ===============================================
+              GOLES
+              =============================================== */}
+          {stats.goals !== undefined && stats.goals !== null && (
             <tr>
               <td className="py-2 font-semibold">Goles</td>
 
@@ -174,8 +310,10 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* PARTIDOS */}
-          {stats.appearances !== undefined && (
+          {/* ===============================================
+              PARTIDOS
+              =============================================== */}
+          {stats.appearances !== undefined && stats.appearances !== null && (
             <tr>
               <td className="py-2 font-semibold">Partidos</td>
 
@@ -183,12 +321,56 @@ export default function CareerEndScreen({ result, state, homeUrl }) {
             </tr>
           )}
 
-          {/* ASISTENCIAS */}
-          {stats.assists !== undefined && (
+          {/* ===============================================
+              ASISTENCIAS
+              =============================================== */}
+          {stats.assists !== undefined && stats.assists !== null && (
             <tr>
               <td className="py-2 font-semibold">Asistencias</td>
 
               <td className="py-2 text-right">{stats.assists}</td>
+            </tr>
+          )}
+
+          {/* ===============================================
+              MODO
+              =============================================== */}
+          {gameMode && gameMode !== "normal" && (
+            <tr>
+              <td className="py-2 font-semibold">Modo</td>
+
+              <td className="py-2 text-right capitalize">
+                {gameMode === "lives"
+                  ? "Vidas"
+                  : gameMode === "time"
+                    ? "Tiempo"
+                    : gameMode}
+              </td>
+            </tr>
+          )}
+
+          {/* ===============================================
+              VIDAS
+              =============================================== */}
+          {gameMode === "lives" && typeof lives === "number" && (
+            <tr>
+              <td className="py-2 font-semibold">Vidas restantes</td>
+
+              <td className="py-2 text-right">
+                {lives}
+                {typeof maxLives === "number" ? `/${maxLives}` : ""}
+              </td>
+            </tr>
+          )}
+
+          {/* ===============================================
+              TIEMPO
+              =============================================== */}
+          {gameMode === "time" && (
+            <tr>
+              <td className="py-2 font-semibold">Tiempo</td>
+
+              <td className="py-2 text-right">{formatTime(finalTime)}</td>
             </tr>
           )}
         </>

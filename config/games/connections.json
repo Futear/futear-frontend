@@ -1,5 +1,7 @@
 {
   "gameType": "connections",
+  "engine": "connections",
+  "logic": "connections",
   "active": true,
 
   "content": {
@@ -9,11 +11,17 @@
   },
   "modes": [
     {
-      "key": "life",
+      "key": "lives",
       "label": "Vidas",
       "type": "lives",
       "baseValue": 5,
-      "variants": [],
+      "enabled": true
+    },
+    {
+      "key": "time",
+      "label": "Tiempo",
+      "type": "time",
+      "baseValue": 120,
       "enabled": true
     }
   ],
@@ -30,16 +38,44 @@
     "title": "Conexiones",
     "subtitle": "Encontrá qué tienen en común",
     "description": "Agrupá correctamente a los jugadores según su conexión",
-    "icon": "Grip",
-    "images": []
+    "visual": {
+      "layout": "row",
+
+      "layers": [
+        {
+          "type": "icon",
+          "value": "Users",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
+        },
+        {
+          "type": "icon",
+          "value": "GalleryVerticalEnd",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
+        }
+      ]
+    }
   },
   "objective": "Descubre las conexiones ocultas entre los jugadores y completa los cuatro grupos.",
   "rules": {
-    "life": [
-      "Hay 12 jugadores divididos en 4 grupos de 4",
+    "lives": [
+      "Hay 12 jugadores divididos en 3 grupos de 4",
       "Cada grupo comparte una característica en común",
-      "Solo un agrupamiento es correcto",
-      "Completá los cuatro grupos para ganar"
+      "Seleccioná 4 jugadores que compartan una conexión",
+      "Completá los tres grupos para ganar"
+    ],
+    "time": [
+      "Hay 12 jugadores divididos en 3 grupos de 4",
+      "Cada grupo comparte una característica en común",
+      "Seleccioná 4 jugadores que compartan una conexión",
+      "Encontrá los tres grupos antes de que termine el tiempo"
     ]
   }
 }

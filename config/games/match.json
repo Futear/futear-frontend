@@ -1,0 +1,118 @@
+{
+  "id": "match",
+  "gameType": "match",
+  "engine": "match",
+  "logic": "match",
+  "entityType": "match",
+
+  "active": true,
+
+  "content": {
+    "enabled": true,
+    "source": "manual",
+    "scopes": ["global", "club", "nationalTeam", "competition"]
+  },
+
+  "datasets": ["players"],
+
+  "modes": [
+    {
+      "key": "lives",
+      "label": "Vidas",
+      "type": "lives",
+      "baseValue": 3,
+      "enabled": true
+    },
+    {
+      "key": "time",
+      "label": "Tiempo",
+      "type": "time",
+      "baseValue": 60,
+      "enabled": true
+    }
+  ],
+
+  "flags": {
+    "allowDaily": true,
+    "allowPools": true,
+    "allowEvents": true,
+    "allowInfinite": false,
+    "useStreak": true,
+    "useScore": false,
+    "trackStats": true
+  },
+
+  "presentation": {
+    "title": "Partido",
+    "subtitle": "¿Qué partido es?",
+    "description": "Identifica un partido a partir de sus goles y descubre sus datos paso a paso.",
+
+    "visual": {
+      "layout": "row",
+      "layers": [
+        {
+          "type": "icon",
+          "value": "Shield",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
+        },
+        {
+          "type": "icon",
+          "value": "CalendarClock",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
+        }
+      ]
+    }
+  },
+
+  "objective": "Identifica el partido respondiendo correctamente cada paso.",
+
+  "rules": {
+    "lives": [
+      "Los goles aparecen desde el comienzo.",
+      "Cada respuesta incorrecta consume una vida.",
+      "Si aciertas, avanzas al siguiente paso.",
+      "Las pistas adicionales se revelan progresivamente.",
+      "Ganas al completar todos los pasos."
+    ],
+
+    "time": [
+      "Los goles aparecen desde el comienzo.",
+      "Tienes 60 segundos.",
+      "Puedes intentar las respuestas todas las veces que quieras.",
+      "Si aciertas, avanzas al siguiente paso.",
+      "Las pistas adicionales se revelan progresivamente.",
+      "Ganas al completar todos los pasos."
+    ]
+  },
+
+  "guide": {
+    "enabled": true,
+    "title": "Cómo se juega Match",
+
+    "steps": [
+      "Observa los goles, minutos y marcadores progresivos.",
+      "En Global primero debes indicar si el partido fue entre clubes o selecciones.",
+      "Luego debes identificar los dos equipos; puedes introducirlos en cualquier orden.",
+      "En Club o National Team solamente debes identificar al rival.",
+      "Debes identificar la competición, salvo cuando ya esté definida por el scope Competition.",
+      "Después debes identificar la instancia y el año.",
+      "Al introducir una fecha completa, el año se valida como respuesta y además se indica si acertaste la fecha exacta.",
+      "En Club o National Team debes identificar todos los goleadores del equipo objetivo.",
+      "En modo Vidas tienes 3 vidas.",
+      "En modo Tiempo tienes 60 segundos y puedes intentar tantas veces como quieras."
+    ]
+  },
+
+  "config": {
+    "maxLives": 3,
+    "timeLimit": 60
+  }
+}

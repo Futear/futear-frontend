@@ -1,3 +1,9 @@
+// =========================================================
+// components/coach-autocomplete.js
+// =========================================================
+
+"use client";
+
 import AutocompleteBase from "./base-autocomplete";
 
 export default function CoachAutocomplete(props) {
@@ -7,8 +13,12 @@ export default function CoachAutocomplete(props) {
       cachedItems={props.cachedCoaches}
       fetchFn={props.fetchCoaches}
       onSelect={props.onCoachSelect}
-      getItemLabel={(c) => c.fullName}
-      getItemImage={(c) => c.profileImage}
+      getItemLabel={(coach) =>
+        coach?.fullName || coach?.shortName || coach?.name || ""
+      }
+      getItemImage={(coach) =>
+        coach?.profileImage || coach?.image || coach?.photo || ""
+      }
       getItemMeta={() => "Director Técnico"}
     />
   );

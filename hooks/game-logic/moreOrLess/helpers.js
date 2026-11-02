@@ -1,23 +1,68 @@
-export function getPlayerStatValue(player, statKey) {
-  if (!player) {
-    return 0;
+function getValidImageUrl(value) {
+  if (typeof value !== "string") return null;
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Devuelve exclusivamente una actionImage.
+ * Nunca utiliza profileImage ni otras imágenes de perfil.
+ */
+export function getPlayerActionImage(player) {
+  if (!player || typeof player !== "object") return null;
+
+  const directImage = getValidImageUrl(player.actionImage);
+  if (directImage) return directImage;
+
+  const stats = player.stats;
+
+  if (stats && typeof stats === "object" && !Array.isArray(stats)) {
+    const statsImage = getValidImageUrl(stats.actionImage);
+    if (statsImage) return statsImage;
   }
 
-  /* =========================
-     STAT ALIASES
-  ========================= */
+  if (Array.isArray(stats)) {
+    for (const item of stats) {
+      const image = getValidImageUrl(item?.actionImage);
+      if (image) return image;
+    }
+  }
+
+  const clubStats = player.clubStats;
+
+  if (Array.isArray(clubStats)) {
+    for (const item of clubStats) {
+      const image = getValidImageUrl(item?.actionImage);
+      if (image) return image;
+    }
+  } else if (clubStats && typeof clubStats === "object") {
+    for (const item of Object.values(clubStats)) {
+      const image = getValidImageUrl(item?.actionImage);
+      if (image) return image;
+    }
+  }
+
+  if (Array.isArray(player.clubsStats)) {
+    for (const item of player.clubsStats) {
+      const image = getValidImageUrl(item?.actionImage);
+      if (image) return image;
+    }
+  }
+
+  return null;
+}
+
+export function getPlayerStatValue(player, statKey) {
+  if (!player) return 0;
 
   const getValue = (obj, key) => {
-    if (!obj) {
-      return 0;
-    }
+    if (!obj) return 0;
 
-    // goals
     if (key === "goals") {
       return obj.goals ?? obj.goal ?? obj.scoredGoals ?? 0;
     }
 
-    // appearances / matches
     if (key === "appearances") {
       return (
         obj.appearances ??
@@ -31,44 +76,28 @@ export function getPlayerStatValue(player, statKey) {
       );
     }
 
-    return obj?.[key] ?? 0;
+    return obj[key] ?? 0;
   };
 
-  /* =========================
-     NEW OBJECT STATS
-  ========================= */
-
   if (
-    player?.stats &&
+    player.stats &&
     typeof player.stats === "object" &&
     !Array.isArray(player.stats)
   ) {
     return getValue(player.stats, statKey);
   }
 
-  /* =========================
-     GLOBAL STATS ARRAY
-  ========================= */
-
-  if (Array.isArray(player?.stats)) {
+  if (Array.isArray(player.stats)) {
     return player.stats.reduce((acc, stat) => {
       return acc + getValue(stat, statKey);
     }, 0);
   }
 
-  /* =========================
-     LEGACY clubsStats
-  ========================= */
-
-  if (Array.isArray(player?.clubsStats)) {
+  if (Array.isArray(player.clubsStats)) {
     return player.clubsStats.reduce((acc, stat) => {
       return acc + getValue(stat, statKey);
     }, 0);
   }
-
-  /* =========================
-     DIRECT VALUES
-  ========================= */
 
   return getValue(player, statKey);
 }
@@ -79,74 +108,51 @@ export function getRandomPlayer(
   statKey = "goals",
   recentPlayerIds = [],
 ) {
-  const filtered = players.filter((p) => {
-    return p?._id && !excludeIds.includes(p._id);
+  const excludedIds = new Set(excludeIds.filter(Boolean).map(String));
+
+  // Filtro obligatorio: ID válido e imagen de acción.
+  // No se permite recurrir a profileImage.
+  const filtered = players.filter((player) => {
+    return (
+      player?._id &&
+      !excludedIds.has(String(player._id)) &&
+      !!getPlayerActionImage(player)
+    );
   });
 
   if (!filtered.length) {
     return null;
   }
 
-  /* =========================
-     NORMAL RANDOM
-  ========================= */
-
   if (statKey !== "goals") {
     return filtered[Math.floor(Math.random() * filtered.length)];
   }
 
-  /* =========================
-     WEIGHTED RANDOM (GOALS)
-  ========================= */
-
   const weighted = filtered.map((player) => {
-    const goals = getPlayerStatValue(player, "goals");
+    const goals = Number(getPlayerStatValue(player, "goals"));
 
     let weight = 1;
 
-    /* =========================
-       GOALS WEIGHT
-    ========================= */
-
-    // ultra low chance
     if (goals === 0) {
       weight = 0.08;
-    }
-
-    // low chance
-    else if (goals < 5) {
+    } else if (goals < 5) {
       weight = 0.25;
-    }
-
-    // medium-low
-    else if (goals < 15) {
+    } else if (goals < 15) {
       weight = 0.6;
-    }
-
-    // normal
-    else if (goals < 40) {
+    } else if (goals < 40) {
       weight = 1;
-    }
-
-    // stars
-    else if (goals < 80) {
+    } else if (goals < 80) {
       weight = 1.3;
-    }
-
-    // legends
-    else {
+    } else {
       weight = 1.6;
     }
 
-    /* =========================
-       RECENT PLAYERS PENALTY
-    ========================= */
-
-    const recentIndex = recentPlayerIds.indexOf(player._id);
+    const recentIndex = recentPlayerIds.findIndex(
+      (id) => String(id) === String(player._id),
+    );
 
     if (recentIndex !== -1) {
       const recencyPenalty = recentPlayerIds.length - recentIndex;
-
       weight *= Math.max(0.08, 1 / (recencyPenalty * 2));
     }
 
@@ -176,9 +182,7 @@ export function getRandomPlayer(
 export function buildEndResult({ state, win }) {
   return {
     win,
-
     errors: state.errors || 0,
-
     gameData: {
       ...state,
     },

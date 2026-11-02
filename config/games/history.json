@@ -33,8 +33,21 @@
     "title": "Historia",
     "subtitle": "Preguntas sobre la historia del futbol",
     "description": "abc",
-    "icon": "BookOpen",
-    "images": []
+    "visual": {
+      "layout": "row",
+
+      "layers": [
+        {
+          "type": "icon",
+          "value": "BookOpen",
+          "filter": "secondary",
+          "size": {
+            "mobile": "20",
+            "desktop": "28"
+          }
+        }
+      ]
+    }
   },
   "objective": "Responde correctamente sobre la historia del club",
   "rules": {

@@ -57,15 +57,20 @@
         {
           "type": "icon",
           "value": "Shirt",
-          "className": "w-24 h-24",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "20",
+            "desktop": "28"
+          }
         },
-
         {
           "type": "icon",
           "value": "Trophy",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "12",
+            "desktop": "16"
+          }
         }
       ]
     }

@@ -50,14 +50,20 @@
         {
           "type": "image",
           "value": "/images/formacion.png",
-          "className": "w-28 h-28",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "20",
+            "desktop": "28"
+          }
         },
         {
           "type": "icon",
           "value": "Flag",
-          "className": "w-16 h-16",
-          "filter": "secondary"
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
         }
       ]
     }

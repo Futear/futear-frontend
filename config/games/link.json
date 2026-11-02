@@ -1,0 +1,116 @@
+{
+  "id": "link",
+  "gameType": "link",
+  "engine": "link",
+  "logic": "link",
+
+  "entityType": "player",
+  "active": true,
+
+  "content": {
+    "enabled": true,
+    "source": "manual",
+    "scopes": []
+  },
+
+  "datasets": ["players"],
+
+  "modes": [
+    {
+      "key": "attempts",
+      "label": "Normal",
+      "type": "attempts",
+      "baseValue": 5,
+      "enabled": true
+    },
+    {
+      "key": "time",
+      "label": "Contrarreloj",
+      "type": "time",
+      "baseValue": 60,
+      "enabled": true
+    }
+  ],
+
+  "flags": {
+    "allowDaily": true,
+    "allowPools": true,
+    "allowEvents": true,
+    "allowInfinite": false,
+    "useStreak": true,
+    "useScore": false,
+    "trackStats": true
+  },
+
+  "presentation": {
+    "title": "Link",
+    "subtitle": "Adivina el jugador",
+    "description": "Descubre el jugador oculto a partir de los jugadores con los que jugó.",
+
+    "visual": {
+      "layout": "row",
+
+      "layers": [
+        {
+          "type": "icon",
+          "value": "User",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
+        },
+        {
+          "type": "icon",
+          "value": "Handshake",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
+        }
+      ]
+    }
+  },
+
+  "objective": "Adivina el jugador oculto utilizando como pistas a los jugadores con los que compartió equipo.",
+
+  "rules": {
+    "attempts": [
+      "Tienes 5 intentos máximo.",
+      "Al comenzar se revela un jugador como primera pista.",
+      "Cada respuesta incorrecta revela un nuevo jugador.",
+      "Las pistas se revelan de a una después de cada intento fallido.",
+      "Al quinto intento estarán revelados los 5 jugadores.",
+      "Si aciertas el jugador oculto, ganas.",
+      "Si fallas el quinto intento, pierdes."
+    ],
+
+    "time": [
+      "Tienes 60 segundos.",
+      "Puedes realizar intentos mientras quede tiempo.",
+      "Al comenzar se revela un jugador como primera pista.",
+      "Cada respuesta incorrecta revela un nuevo jugador.",
+      "Las pistas se revelan de a una después de cada intento fallido.",
+      "Una vez revelados los 5 jugadores, puedes seguir intentando hasta que termine el tiempo.",
+      "Si aciertas el jugador oculto, ganas.",
+      "Si se termina el tiempo antes de acertar, pierdes."
+    ]
+  },
+
+  "guide": {
+    "enabled": true,
+    "title": "Cómo se juega Link",
+
+    "steps": [
+      "Debes descubrir el jugador oculto.",
+      "Comenzarás viendo un jugador con el que compartió equipo.",
+      "Escribe o selecciona el jugador que crees que es.",
+      "Si fallas, se revelará un nuevo jugador como pista.",
+      "Cada intento fallido revela una pista adicional, hasta llegar a cinco.",
+      "En el modo Normal tienes 5 intentos.",
+      "En Contrarreloj puedes realizar intentos ilimitados hasta que se acabe el tiempo.",
+      "Usa las pistas para identificar al jugador antes de quedarte sin intentos o tiempo."
+    ]
+  }
+}

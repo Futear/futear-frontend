@@ -36,6 +36,8 @@ export const useGameProgressStore = create((set, get) => ({
 
     const loaded = loadFromStorage(storageKey);
 
+    console.log("HYDRATE STORAGE", loaded);
+
     set({
       hydrated: true,
       mode,
@@ -67,6 +69,14 @@ export const useGameProgressStore = create((set, get) => ({
 
       const localItem = localProgress[p.groupKey];
 
+      console.log("SERVER ITEM", {
+        group: p.groupKey,
+        status: p.status,
+        mode: p.mode,
+      });
+
+      console.log("LOCAL ITEM", localItem);
+
       if (
         localItem &&
         localItem.status === "playing" &&
@@ -89,6 +99,8 @@ export const useGameProgressStore = create((set, get) => ({
   },
 
   upsertGameProgress: (progressItem) => {
+    console.log("UPSERT", progressItem.gameData);
+
     const state = get();
 
     const prev = state.progress[progressItem.groupKey];
