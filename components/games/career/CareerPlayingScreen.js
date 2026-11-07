@@ -21,10 +21,15 @@ export default function CareerPlayingScreen({
 }) {
   const state = game?.state;
 
-  if (!state) {
-    return null;
-  }
+  const mode = game?.mode;
+  const dispatch = game?.dispatch;
 
+  /*
+   * FIX (react-hooks/rules-of-hooks): las callbacks se declaran
+   * SIEMPRE, en el mismo orden en cada render. Cuando todavia
+   * no hay estado (state null) usan valores seguros y no
+   * despachan: los early returns quedan DESPUES de los hooks.
+   */
   const {
     steps = [],
     revealed = [],
@@ -33,14 +38,7 @@ export default function CareerPlayingScreen({
     isSubmitting = false,
     gameOver = false,
     isValidSelection = false,
-  } = state;
-
-  const mode = game?.mode;
-  const dispatch = game?.dispatch;
-
-  if (!dispatch) {
-    return null;
-  }
+  } = state ?? {};
 
   /* =========================================================
 SORTED STEPS
@@ -144,6 +142,12 @@ SUBMIT
       type: "SUBMIT",
     });
   }, [dispatch, gameOver, isSubmitting, selectedPlayer]);
+
+  /* ================= GUARDS (post-hooks) ================= */
+
+  if (!state || !dispatch) {
+    return null;
+  }
 
   return (
     <div className="h-full flex flex-col lg:flex-row w-full bg-[var(--background)]">

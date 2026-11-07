@@ -4,14 +4,51 @@ import { useEffect, useMemo, useRef } from "react";
 import { useGameContentStore } from "@/stores/gameContentStore";
 import { gameUsesContent } from "@/lib/gameContent";
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
-import { getLocalDayKey } from "@/lib/date/dayKey";
+import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 
 const CONTENT_WORKER_URL =
   "https://content-cache-worker.lucadev-arg.workers.dev";
 
 const RETRY_AFTER = 60 * 60 * 1000;
 
-export function useGameContents({ gameDefinition, context, scope, games }) {
+/*
+ * Resolucion de contenido:
+ *
+ * - Sin preserve: version del scope === dia local actual.
+ * - Con preserve (partida activa): se devuelve el contenido
+ *   guardado del dia en que arranco la partida, aunque su
+ *   version sea de ayer (NUNCA contenido mezclado).
+ * - preserve SIN contenido disponible: null (normal: la
+ *   partida solo puede estar activa si ya tenia contenido).
+ */
+function resolveContent(version, data, gameType, { localDay, preserve }) {
+  if (!version) {
+    return null;
+  }
+
+  const normalizedVersion = typeof version === "string"
+    ? version.slice(0, 10)
+    : null;
+
+  if (normalizedVersion === localDay) {
+    return data?.[gameType] ?? null;
+  }
+
+  if (preserve) {
+    /* Partida activa cruzando medianoche: contenido original. */
+    return data?.[gameType] ?? null;
+  }
+
+  return null;
+}
+
+export function useGameContents({
+  gameDefinition,
+  context,
+  scope,
+  games,
+  preserve = false,
+}) {
   const loadingRef = useRef(false);
 
   /* =========================================================
@@ -28,7 +65,6 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
 
   const clearErrorScope = useGameContentStore((s) => s.clearErrorScope);
 
-  const getContentForGame = useGameContentStore((s) => s.getContentForGame);
 
   /* =========================================================
      CONTENT CONFIG
@@ -50,7 +86,12 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
      LOCAL DAY
   ========================================================= */
 
-  const localDay = getLocalDayKey();
+  /*
+   * Dia local del usuario sincronizado por el watcher compartido:
+   * al cambiar la medianoche local este hook re-evalua el cache
+   * del dia y, si corresponde, trae el contenido nuevo.
+   */
+  const localDay = useLocalDayKey();
 
   /* =========================================================
      STORE CONTENTS
@@ -59,6 +100,8 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
   const scopeContents = useGameContentStore(
     (s) => s.contentsByScope?.[scopeKey],
   );
+
+  const scopeVersion = scopeContents?.version ?? null;
 
   const isLoading = useGameContentStore((s) => s.loadingScopes?.[scopeKey]);
 
@@ -104,10 +147,7 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
        Already have today's contents
     ------------------------------------------------------- */
 
-    const currentVersion =
-      typeof scopeContents?.version === "string"
-        ? scopeContents.version.slice(0, 10)
-        : null;
+    const currentVersion = scopeVersion;
 
     if (currentVersion === localDay) {
       return;
@@ -116,6 +156,18 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
     /* -------------------------------------------------------
        Already loading
     ------------------------------------------------------- */
+
+    /* -------------------------------------------------------
+       Partida activa: NO re-solicitar contenido a medianoche.
+
+       Si la partida arranco antes de las 00:00 locales y sigue
+       en curso, no reemplazamos su contenido original. El
+       contenido del dia nuevo se pide apenas termina la partida.
+    ------------------------------------------------------- */
+
+    if (preserve && scopeVersion) {
+      return;
+    }
 
     if (isLoading || loadingRef.current) {
       return;
@@ -196,7 +248,8 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
     entityId,
     scopeKey,
     localDay,
-    scopeContents?.version,
+    preserve,
+    scopeVersion,
     isLoading,
     errorScope,
     setLoadingScope,
@@ -212,9 +265,19 @@ export function useGameContents({ gameDefinition, context, scope, games }) {
      actualizados después de que Zustand reciba la respuesta.
   ========================================================= */
 
-  const content = !usesContent
-    ? null
-    : getContentForGame(scopeKey, gameDefinition.gameType);
+  /*
+   * Contenido del juego:
+   *  - dia vigente: version del store === dayKey local actual.
+   *  - partida activa cruzando medianoche (preserve): se
+   *    retorna el contenido original aun si su version es del
+   *    dia de arranque de la partida (no se mezclan dias).
+   */
+  const content = resolveContent(
+    scopeVersion,
+    scopeContents?.data,
+    gameDefinition.gameType,
+    { localDay, preserve },
+  );
 
   /* =========================================================
      READY

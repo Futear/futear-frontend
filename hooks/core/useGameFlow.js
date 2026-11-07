@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { getLocalDayKey } from "@/lib/date/dayKey";
+import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 
 /**
  * UI Flow Controller
@@ -14,7 +14,12 @@ import { getLocalDayKey } from "@/lib/date/dayKey";
 export function useGameFlow({ gameDefinition, progress }) {
   const [screen, setScreen] = useState("loading");
 
-  const today = getLocalDayKey();
+  /*
+   * Dia local del usuario sincronizado por el watcher compartido:
+   * a la medianoche local, las restricciones diarias se
+   * re-evaluan sin recargar la pagina.
+   */
+  const today = useLocalDayKey();
 
   /* =============================
      RULES

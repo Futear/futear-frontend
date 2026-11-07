@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { useRouter } from "next/navigation";
+
 import { useGameModes } from "@/hooks/core/useGameModes";
 import { loadGameEngine } from "@/lib/loadGameEngine";
 
@@ -11,18 +13,50 @@ import { useGameProgressStore } from "@/stores/gameProgressStore";
 import LoadingScreen from "@/components/screens/LoadingScreen";
 import StartScreen from "@/components/screens/StartScreen";
 
-import { getLocalDayKey } from "@/lib/date/dayKey";
+import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 
 import { useGameSession } from "@/hooks/core/useGameSession";
 import { useGameResources } from "@/hooks/core/useGameResources";
 import { useGameContents } from "@/hooks/core/useGameContents";
 
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
+import { buildGameUrl } from "@/lib/gameUrl";
 
 import {
   fetchGlobalPlayers,
   fetchGlobalCoaches,
 } from "@/lib/fetchSearchGlobal";
+
+/* =========================================================
+   DAY CHANGE BANNER (partida iniciada antes de medianoche)
+   =========================================================
+   Aparece SOLO cuando la partida activa arranco en el dia
+   anterior (sessionDayKey distinto del dia actual). No corta
+   la partida en curso: ofrece una transicion controlada al
+   nuevo desafio.
+========================================================= */
+
+function DayChangeBanner({ onSwitchToNewGame }) {
+  return (
+    <div className="fixed left-1/2 top-16 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-xl border border-white/10 bg-black/80 px-4 py-3 shadow-xl backdrop-blur">
+      <p className="text-sm font-medium">
+        Hay un nuevo desafio disponible.
+      </p>
+
+      <p className="mt-1 text-xs text-muted-foreground">
+        Podes terminar la partida actual sin perderla.
+      </p>
+
+      <button
+        type="button"
+        onClick={onSwitchToNewGame}
+        className="mt-2 w-full rounded-lg bg-white px-3 py-2 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+      >
+        Jugar el nuevo desafio
+      </button>
+    </div>
+  );
+}
 
 /* =========================================================
    LOCKED ROTATING GAME
@@ -79,8 +113,23 @@ function LockedRotatingGame({ gameDefinition, todayGame, homeUrl }) {
 ========================================================= */
 
 function GameRuntime(props) {
-  const { gameDefinition, allScopeGames, groupKey, scope, context, homeUrl } =
-    props;
+  const {
+    gameDefinition,
+    allScopeGames,
+    groupKey,
+    scope,
+    context,
+    homeUrl,
+
+    /*
+     * Opcional: transicion al desafio nuevo cuando el juego de
+     * hoy CAMBIO (rotativos con otra URL). Si no viene, la
+     * transicion es local (abandon, mismo juego).
+     */
+    onSwitchToNewChallenge,
+
+    onSessionActiveChange,
+  } = props;
 
   /* ================= SCOPE ================= */
 
@@ -121,18 +170,15 @@ function GameRuntime(props) {
     datasetScopeId,
   });
 
-  /* ================= CONTENT ================= */
+  /* ================= PROGRESS ================= */
+
+  /*
+   * El progreso se suscribe ANTES del contenido para poder
+   * congelarlo durante una partida activa (cambio de dia a
+   * mitad de partida no debe reemplazar el contenido).
+   */
 
   const contentHydrated = useGameContentStore((s) => s.hydrated);
-
-  const { ready: contentReady, content } = useGameContents({
-    gameDefinition,
-    context,
-    scope,
-    games: allScopeGames,
-  });
-
-  /* ================= PROGRESS ================= */
 
   const hydrated = useGameProgressStore((s) => s.hydrated);
 
@@ -142,7 +188,46 @@ function GameRuntime(props) {
 
   console.log("CURRENT PROGRESS", progress);
 
-  const localDayKey = getLocalDayKey();
+  const isPlayingActive = progress?.status === "playing";
+
+  /*
+   * DAYKEY DE LA PARTIDA (afuera de la sesion):
+   *
+   * useGameContents lo necesita ANTES de crear la sesion con
+   * useGameSession (orden de hooks), para congelar contenido.
+   */
+  const [sessionDayKey, setSessionDayKey] = useState(null);
+
+  /*
+   * IMPORTANTE (preserve de contenido):
+   *
+   * preserve aplica SOLO si existe una sesion viva en este
+   * mount (sessionDayKey fijado por start()/restore). Un
+   * registro stale "playing" del dia anterior (usuario cerro
+   * la pestaña sin terminar) NO restauro sesion: preserve
+   * queda false y el contenido del dia nuevo puede pedirse.
+   */
+  const isSessionLive = Boolean(sessionDayKey);
+
+  /* ================= CONTENT ================= */
+
+  const { ready: contentReady, content } = useGameContents({
+    gameDefinition,
+    context,
+    scope,
+    games: allScopeGames,
+
+    /*
+     * IMPORTANTE (partidas a traves de medianoche):
+     *
+     * Si la partida arranco antes de las 00:00 locales y sigue
+     * activa, NO re-fetcheamos y NO reemplazamos el contenido:
+     * la partida conserva su dayKey y su contenido original.
+     */
+    preserve: isPlayingActive && isSessionLive,
+  });
+
+  const localDayKey = useLocalDayKey();
 
   const isTodayProgress = progress?.lastPlayedDay === localDayKey;
 
@@ -205,9 +290,15 @@ function GameRuntime(props) {
       isReady,
       modesHydrated,
     },
+
+    sessionDayKey,
+
+    onSessionDayChange: setSessionDayKey,
+
+    onSessionActiveChange,
   });
 
-  const { bootstrapping, flow, game, endResult, endState, logicError } =
+  const { bootstrapping, flow, game, endResult, endState, logicError, abandon } =
     session;
 
   /* ================= ENGINE ================= */
@@ -282,29 +373,55 @@ function GameRuntime(props) {
 
     const autocompleteCoaches = useGlobalSearch ? [] : coaches || [];
 
+    const dayChangedMidGame =
+      Boolean(sessionDayKey) && sessionDayKey !== localDayKey;
+
     return (
-      <Engine.Playing
-        game={game}
-        gameDefinition={gameDefinition}
-        cachedPlayers={autocompletePlayers}
-        cachedCoaches={autocompleteCoaches}
-        cachedClubs={clubs || []}
-        cachedCompetitions={competitions || []}
-        cachedNationalTeams={nationalTeams || []}
-        /*
-         * SEARCH
-         *
-         * club:
-         *   cache local
-         *
-         * global:
-         *   Worker/API
-         */
-        useGlobalSearch={useGlobalSearch}
-        fetchPlayers={useGlobalSearch ? fetchGlobalPlayers : undefined}
-        fetchCoaches={useGlobalSearch ? fetchGlobalCoaches : undefined}
-        context={context}
-      />
+      <>
+        {dayChangedMidGame ? (
+          <DayChangeBanner
+            onSwitchToNewGame={() => {
+              /*
+               * - Rotativo cuyo pool ya paso a otro juego ->
+               *     navegar a la URL del juego de hoy (nueva
+               *     pagina, estado limpio, sin mezcla de dias).
+               * - Juego fijo/disponible -> transicion local:
+               *     limpiar la sesion y pedir contenido nuevo.
+               */
+              if (onSwitchToNewChallenge) {
+                onSwitchToNewChallenge();
+
+                return;
+              }
+
+              abandon();
+            }}
+          />
+        ) : null}
+
+        <Engine.Playing
+          game={game}
+          gameDefinition={gameDefinition}
+          cachedPlayers={autocompletePlayers}
+          cachedCoaches={autocompleteCoaches}
+          cachedClubs={clubs || []}
+          cachedCompetitions={competitions || []}
+          cachedNationalTeams={nationalTeams || []}
+          /*
+           * SEARCH
+           *
+           * club:
+           *   cache local
+           *
+           * global:
+           *   Worker/API
+           */
+          useGlobalSearch={useGlobalSearch}
+          fetchPlayers={useGlobalSearch ? fetchGlobalPlayers : undefined}
+          fetchCoaches={useGlobalSearch ? fetchGlobalCoaches : undefined}
+          context={context}
+        />
+      </>
     );
   }
 
@@ -330,28 +447,55 @@ function GameRuntime(props) {
 ========================================================= */
 
 export default function GameContainer(props) {
-  const { gameDefinition, homeUrl } = props;
+  const { gameDefinition, homeUrl, context } = props;
 
   const [mounted, setMounted] = useState(false);
 
-  const [localDayKey, setLocalDayKey] = useState(null);
+  /*
+   * Hold de SESION (no persiste tras navegar):
+   *
+   * Se marca DESDE el inicio o restauracion de la partida (el
+   * hook de sesion avisa aca) y permanece vigente tambien
+   * durante la EndScreen: el candado NO reemplaza el resultado
+   * de una partida que cruzo la medianoche. NO depende de
+   * useEffects del hijo ejecutandose a tiempo: el estado vive
+   * en el contenedor desde el arranque de la sesion.
+   *
+   * - Nueva visita (sin start/restore en el mount): false ->
+   *   progreso stale "playing" del dia anterior NO desbloquea
+   *   la ruta: corresponde el candado.
+   */
+  const [sessionActive, setSessionActive] = useState(false);
+
+  const router = useRouter();
+
+  /*
+   * Dia local REAL del usuario, sincronizado por el watcher
+   * compartido (useLocalDayKey): al cambiar la medianoche local
+   * este componente se re-renderiza y re-resuelve el juego del
+   * dia sin recargar la pagina.
+   */
+  const watchedDayKey = useLocalDayKey();
 
   /* =======================================================
-     CLIENT MOUNT
+     HOLD DE SESION (ver comentario en sessionActive)
   ======================================================= */
+
+  const isMatchActive = sessionActive;
 
   useEffect(() => {
     setMounted(true);
-    setLocalDayKey(getLocalDayKey());
   }, []);
 
   /* =======================================================
      HYDRATION GUARD
   ======================================================= */
 
-  if (!mounted || !localDayKey) {
+  if (!mounted || !watchedDayKey) {
     return <LoadingScreen message="Cargando..." />;
   }
+
+  const localDayKey = watchedDayKey;
 
   /* =======================================================
      FIXED / EVENT
@@ -399,7 +543,21 @@ export default function GameContainer(props) {
 
   const isAvailableToday = gameDefinition.gameType === todayGame?.gameType;
 
-  if (!isAvailableToday) {
+  /*
+   * IMPORTANTE (partidas a traves de medianoche):
+   *
+   * Si este juego del pool dejo de ser el de hoy, NO lo
+   * cortamos con el candado mientras haya una SESION REAL en
+   * este mount (sessionActive desde start()/restore):
+   *
+   *  - partida activa cruzando medianoche, o
+   *  - partida terminada DESPUES de la medianoche con su
+   *    EndScreen visible.
+   *
+   * El progreso persistido status "playing" SIN sesion en este
+   * mount NO desbloquea la ruta: candado (ver punto 3).
+   */
+  if (!isAvailableToday && !isMatchActive) {
     return (
       <LockedRotatingGame
         gameDefinition={gameDefinition}
@@ -409,5 +567,42 @@ export default function GameContainer(props) {
     );
   }
 
-  return <GameRuntime {...props} />;
+  /*
+   * URL del juego que toca HOY: para el banner "Jugar el nuevo
+   * desafio" cuando el pool ya roto a otro juego (cross-day).
+   */
+  const todayGameUrl = todayGame
+    ? buildGameUrl({
+        context,
+        homeUrl,
+        gameType: todayGame.gameType,
+      })
+    : null;
+
+  const switchToNewChallenge =
+    !isAvailableToday && todayGameUrl
+      ? () => {
+          /*
+           * El juego del nuevo dayKey tiene OTRA URL: navegar a
+           * su pagina (estado de sesion limpio, sin mezclar
+           * progreso de dos fechas). La pagina nueva montara
+           * GameContainer desde cero.
+           */
+          router.push(todayGameUrl);
+        }
+      : undefined;
+
+  return (
+    <GameRuntime
+      {...props}
+      onSwitchToNewChallenge={switchToNewChallenge}
+
+      /*
+       * El contenedor sostiene el hold de sesion propia: start()
+       * y la restauracion valida marcan sesionActive=true, el
+       * abandono (banner) la baja a false.
+       */
+      onSessionActiveChange={setSessionActive}
+    />
+  );
 }

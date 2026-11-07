@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import { getLocalDayKey } from "@/lib/date/dayKey";
 
 import { useGameFlow } from "./useGameFlow";
@@ -11,6 +11,24 @@ export function useGameSession({
   logic,
 
   restore: { enabled = true, progress, groupKey, isReady, modesHydrated },
+
+  /*
+   * dayKey de la PARTIDA (prop desde GameRuntime):
+   * - fijado en start()/restore via onSessionDayChange,
+   * - null cuando no hay sesion activa (o se abandono).
+   * Vive FUERA del hook porque useGameContents necesita el
+   * preserve antes de crear la sesion (orden de hooks).
+   */
+  sessionDayKey = null,
+  onSessionDayChange,
+
+  /*
+   * Aviso al CONTENEDOR (GameContainer) para sostener el hold
+   * de sesion desde el arranque/restauracion: start() y restore
+   * marcan activo; abandon() lo desactiva. Estado de mount, no
+   * persiste tras navegar.
+   */
+  onSessionActiveChange,
 }) {
   const gameFlow = useGameFlow(flow);
 
@@ -33,6 +51,12 @@ export function useGameSession({
 
   const pendingRestoreRef = useRef(false);
 
+  /* Estable entre renders (requisito de las deps de effects). */
+  const activeSessionChange = useMemo(
+    () => onSessionActiveChange ?? (() => {}),
+    [onSessionActiveChange],
+  );
+
   /* ================= RESTORE ================= */
   /* ================= BOOTSTRAP ================= */
 
@@ -52,6 +76,14 @@ export function useGameSession({
       pendingRestoreRef.current = true;
 
       console.log("RESTORE SESSION MODE", progress.mode);
+
+      /*
+       * Partida restaura a del dia de hoy: conserva el dayKey
+       * con el que fue iniciada (igual a lastPlayedDay).
+       */
+      onSessionDayChange(progress?.lastPlayedDay || getLocalDayKey());
+
+      activeSessionChange(true);
 
       gameLogic.start(progress.mode, progress.gameData);
 
@@ -81,6 +113,8 @@ export function useGameSession({
     progress,
     gameFlow,
     gameLogic,
+    onSessionDayChange,
+    activeSessionChange,
   ]);
 
   /* ================= SAVE PLAYING ================= */
@@ -107,6 +141,12 @@ export function useGameSession({
       startedAt: gameLogic.state.startedAt,
 
       gameData: gameLogic.state,
+
+      /*
+       * Atribucion diaria: un write a las 00:02 de una partida
+       * iniciada a las 23:58 se guarda con el dayKey original.
+       */
+      dayKey: sessionDayKey,
     });
   }, [
     gameLogic.isPlaying,
@@ -115,6 +155,7 @@ export function useGameSession({
     persistGroupKey,
     scopeId,
     upsertGameProgress,
+    sessionDayKey,
   ]);
 
   /* ================= RESTORE FLOW ================= */
@@ -161,6 +202,12 @@ export function useGameSession({
       win: gameLogic.result.win,
 
       gameData: gameLogic.state,
+
+      /*
+       * El resultado de una partida anterior NO se atribuye al
+       * dia nuevo: vale el dayKey del dia en que arranco.
+       */
+      dayKey: sessionDayKey,
     });
 
     gameFlow.finishGame();
@@ -172,6 +219,7 @@ export function useGameSession({
     scopeId,
     upsertGameProgress,
     gameFlow,
+    sessionDayKey,
   ]);
 
   /* ================= START ================= */
@@ -180,14 +228,49 @@ export function useGameSession({
     (selectedMode, restoredState = null) => {
       endedRef.current = false;
 
+      /*
+       * El dayKey de la partida queda fijo en el momento del
+       * arranque (00:00 locales se detecta aparte).
+       */
+      onSessionDayChange(getLocalDayKey());
+
+      activeSessionChange(true);
+
       setBootstrapping(false);
 
       gameFlow.startGame();
 
       gameLogic.start(selectedMode, restoredState);
     },
-    [gameLogic, gameFlow],
+    [gameLogic, gameFlow, onSessionDayChange, activeSessionChange],
   );
+
+  /* ================= ABANDON ================= */
+
+  /*
+   * Transicion controlada al desafio nuevo (banner "Jugar el
+   * nuevo desafio" u abandono del usuario):
+   *
+   * - limpia el estado del juego y la bandera de restore,
+   * - nulifica el dayKey de sesion ( preserve=false ->
+   *   useGameContents puede pedir el contenido del dia nuevo),
+   * - vuelve al StartScreen conservando el progreso local del
+   *   dia anterior tal como quedo (sin mezclar fechas).
+   */
+  const abandon = useCallback(() => {
+    endedRef.current = false;
+    pendingRestoreRef.current = false;
+
+    onSessionDayChange(null);
+
+    activeSessionChange(false);
+
+    gameLogic.reset();
+
+    setBootstrapping(false);
+
+    gameFlow.showStart();
+  }, [gameLogic, gameFlow, onSessionDayChange, activeSessionChange]);
 
   return {
     bootstrapping,
@@ -203,5 +286,7 @@ export function useGameSession({
 
     endResult,
     endState,
+
+    abandon,
   };
 }

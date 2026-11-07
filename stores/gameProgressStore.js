@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { getLocalDayKey, getYesterdayKey } from "@/lib/date/dayKey";
+import {
+  getLocalDayKey,
+  getYesterdayKey,
+  addDaysToDayKey,
+  isCalendarDayKey,
+} from "@/lib/date/dayKey";
 
 const STORAGE_USER = "game-progress-user";
 const STORAGE_GUEST = "game-progress-guest";
@@ -56,10 +61,17 @@ export const useGameProgressStore = create((set, get) => ({
       const serverItem = {
         ...p,
 
-        lastPlayedDay: p.lastPlayedDay ? getLocalDayKey(p.lastPlayedDay) : null,
+        /*
+         * Los dayKeys de servidor llegan como strings YYYY-MM-DD:
+         * se validan en el contrato (antes: crash latente, ya que
+         * getLocalDayKey()/getFullYear espera Date).
+         */
+        lastPlayedDay: p.lastPlayedDay
+          ? getLocalDayKey(p.lastPlayedDay) || null
+          : null,
 
         lastCompletedDay: p.lastCompletedDay
-          ? getLocalDayKey(p.lastCompletedDay)
+          ? getLocalDayKey(p.lastCompletedDay) || null
           : null,
 
         currentStreak: p.currentStreak || 0,
@@ -112,8 +124,23 @@ export const useGameProgressStore = create((set, get) => ({
       return;
     }
 
-    const today = getLocalDayKey();
-    const yesterday = getYesterdayKey();
+    /*
+     * DAYKEY DE ATRIBUCION.
+     *
+     * Por defecto: dia local actual. Si la partida arranco antes
+     * de la medianoche local y sigue en curso (o termina)
+     * despues, la sesion pasa su dayKey original
+     * (progressItem.dayKey) y el write se atribuye a ese dia:
+     * el resultado de una partida anterior nunca se atribuye
+     * al dia nuevo, y las rachas no se contaminan.
+     */
+    const effectiveDay =
+      typeof progressItem.dayKey === "string" &&
+      isCalendarDayKey(progressItem.dayKey)
+        ? progressItem.dayKey
+        : getLocalDayKey();
+
+    const previousDay = addDaysToDayKey(effectiveDay, -1);
 
     let currentStreak = prev?.currentStreak || 0;
     let completionStreak = prev?.completionStreak || 0;
@@ -124,9 +151,9 @@ export const useGameProgressStore = create((set, get) => ({
       const score = progressItem.gameData?.score ?? 0;
 
       if (isWin) {
-        if (prev?.lastCompletedDay === yesterday) {
+        if (prev?.lastCompletedDay === previousDay) {
           currentStreak = (prev?.currentStreak || 0) + 1;
-        } else if (prev?.lastCompletedDay === today) {
+        } else if (prev?.lastCompletedDay === effectiveDay) {
           currentStreak = prev?.currentStreak || 1;
         } else {
           currentStreak = 1;
@@ -138,9 +165,9 @@ export const useGameProgressStore = create((set, get) => ({
         bestScore = Math.max(score, prev?.bestScore || 0);
       }
 
-      if (prev?.lastCompletedDay === yesterday) {
+      if (prev?.lastCompletedDay === previousDay) {
         completionStreak = (prev?.completionStreak || 0) + 1;
-      } else if (prev?.lastCompletedDay === today) {
+      } else if (prev?.lastCompletedDay === effectiveDay) {
         completionStreak = prev?.completionStreak || 1;
       } else {
         completionStreak = 1;
@@ -155,17 +182,20 @@ export const useGameProgressStore = create((set, get) => ({
       completionStreak,
       bestScore,
 
-      lastPlayedDay: today,
+      lastPlayedDay: effectiveDay,
 
       lastCompletedDay:
         progressItem.status === "finished"
-          ? today
+          ? effectiveDay
           : prev?.lastCompletedDay || null,
     };
 
+    /* El dayKey de sesion es atribucion interna: no queda persistido. */
+    const { dayKey: _sessionDayKey, ...mergedClean } = merged;
+
     const updated = {
       ...state.progress,
-      [progressItem.groupKey]: merged,
+      [progressItem.groupKey]: mergedClean,
     };
 
     const storageKey = state.mode === "user" ? STORAGE_USER : STORAGE_GUEST;

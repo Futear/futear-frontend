@@ -4,19 +4,49 @@ import Link from "next/link";
 import { Flame, Star, Calendar } from "lucide-react";
 import { useGameProgressStore } from "@/stores/gameProgressStore";
 import { GameVisual } from "@/components/games/GameVisual";
-import { getLocalDayKey, getYesterdayKey } from "@/lib/date/dayKey";
+import { useEffect, useState } from "react";
+import { getYesterdayKey } from "@/lib/date/dayKey";
+import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 
 export function GameCard({ game, index, scope, scopeSlug }) {
-  const progress = useGameProgressStore(
+  /*
+   * HIDRATACION (SSR) SIN PERJUDICIAR SEO:
+   *
+   * El servidor RENDERIZA la card completa (nombre, enlace,
+   * imagen, descripcion): solo se difieren los datos que
+   * dependen del dia local o del progreso del navegador:
+   *
+   *  - mounted=false (server + primer render cliente): el
+   *    progreso se trata como null y el dayKey como null.
+   *    Primer render IDENTICO a SSR -> cero mismatch.
+   *  - tras el mount, se adoptan el dia local y el progreso.
+   */
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const liveProgress = useGameProgressStore(
     (state) => state.progress[game.groupKey],
   );
 
   const isEven = index % 2 === 0;
 
-  const today = getLocalDayKey();
-  const yesterday = getYesterdayKey();
+  /*
+   * Dia local del usuario sincronizado por el watcher compartido:
+   * la Home refleja el cambio de dia a la medianoche local sin recargar.
+   */
+  const watchedToday = useLocalDayKey();
 
-  const playedToday = progress?.lastPlayedDay === today;
+  /* Datos diferibles: null durante el primer render (SSR-safe). */
+  const progress = mounted ? liveProgress : null;
+
+  const today = mounted ? watchedToday : null;
+
+  const yesterday = today ? getYesterdayKey(today) : null;
+
+  const playedToday = Boolean(today && progress?.lastPlayedDay === today);
 
   const isPlaying = playedToday && progress?.status === "playing";
 

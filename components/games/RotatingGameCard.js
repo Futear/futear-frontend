@@ -4,14 +4,19 @@ import { useEffect, useState } from "react";
 
 import { GameCard } from "./GameCard";
 
-import { getLocalDayKey } from "@/lib/date/dayKey";
+import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
 
 export function RotatingGameCard(props) {
   const [mounted, setMounted] = useState(false);
 
-  const [dayKey, setDayKey] = useState(null);
+  /*
+   * La Home determina el juego del día usando la fecha LOCAL
+   * del usuario, sincronizada por el watcher compartido
+   * (los juegos se renuevan a las 00:00 locales sin recargar).
+   */
+  const dayKey = useLocalDayKey();
 
   /* =======================================================
      CLIENT MOUNT
@@ -19,13 +24,6 @@ export function RotatingGameCard(props) {
 
   useEffect(() => {
     setMounted(true);
-
-    /*
-     * La Home determina el juego del día
-     * usando la fecha LOCAL del usuario.
-     */
-
-    setDayKey(getLocalDayKey());
   }, []);
 
   /* =======================================================
