@@ -7,7 +7,6 @@ import { resolveGameForScope, resolveGamesForScope } from "@/lib/resolveGames";
 
 import GameContainer from "@/components/game-core/GameContainer";
 
-export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 
 const SITE_URL = "https://futear.app";

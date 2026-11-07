@@ -7,7 +7,6 @@ import { getAllGames } from "@/lib/getAllGames";
 import GameContainer from "@/components/game-core/GameContainer";
 import Navbar from "@/components/layout/Navbar";
 
-export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 
 const SITE_URL = "https://futear.app";
