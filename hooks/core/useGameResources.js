@@ -33,7 +33,12 @@ function normalizeGlobalPlayers(players) {
   }));
 }
 
-export function useGameResources({ gameDefinition, context, datasetScopeId }) {
+export function useGameResources({
+  gameDefinition,
+  context,
+  datasetScopeId,
+  datasetRetryToken = 0,
+}) {
   const requiredDatasets = useMemo(() => {
     return gameDefinition.datasets || [];
   }, [gameDefinition.datasets]);
@@ -55,11 +60,12 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
     [engineKey],
   );
 
-  useGameDatasets({
+  const { datasetsLoading, datasetsFailed } = useGameDatasets({
     datasets: requiredDatasets,
     requiredGlobalDatasets,
     context,
     entityId: datasetScopeId,
+    retryToken: datasetRetryToken,
   });
 
   const clubsLoaded = useGameDatasetStore((s) => s.clubsLoaded);
@@ -149,8 +155,21 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
     ],
   );
 
+  /*
+   * datasetsFailed es el estado REAL del pipeline de
+   * useGameDatasets: una corrida TERMINO (loading=false) y aun
+   * faltan datasets requeridos por este motor.
+   *
+   * NO se deriva de !ready: ready tambien depende de las
+   * lecturas async de IndexedDB (useAllPlayers/useAllCoaches),
+   * que pueden seguir cargando DESPUES de que los datasets
+   * terminaron bien. Derivarlo mostraria un falso error.
+   */
   return {
     ready,
+
+    datasetsLoading,
+    datasetsFailed,
 
     players,
     coaches,

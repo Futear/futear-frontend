@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -157,8 +157,16 @@ function GameRuntime(props) {
 
   /* ================= DATASETS ================= */
 
+  /* Reintento MANUAL de datasets (token consumido por el
+     effect de carga como dependencia). */
+  const [datasetsRetryToken, setDatasetsRetryToken] = useState(0);
+
+  const [datasetsRetrying, setDatasetsRetrying] = useState(false);
+
   const {
     ready: datasetsReady,
+    datasetsLoading,
+    datasetsFailed,
     players,
     coaches,
     clubs,
@@ -168,7 +176,21 @@ function GameRuntime(props) {
     gameDefinition,
     context,
     datasetScopeId,
+    datasetRetryToken: datasetsRetryToken,
   });
+
+  const retryDatasets = useCallback(() => {
+    setDatasetsRetrying(true);
+    setDatasetsRetryToken((t) => t + 1);
+  }, []);
+
+  /* Fin de la espera visual del reintento manual: cuando la
+     corrida (que puede tardar) termina, datasetsLoading cae. */
+  useEffect(() => {
+    if (!datasetsLoading) {
+      setDatasetsRetrying(false);
+    }
+  }, [datasetsLoading]);
 
   /* ================= PROGRESS ================= */
 
@@ -321,6 +343,39 @@ function GameRuntime(props) {
         </div>
       </div>
     );
+  }
+
+  /* ================= DATASETS: FALLA VISIBLE =================
+     Solo cuando la corrida TERMINO (loading=false) y aun faltan
+     datasets REQUERIDOS por este motor. Wordle/connections/etc.
+     (sin requisito de globals) nunca llegan aqui por clubs/NT. */
+
+  if (!datasetsRetrying && datasetsFailed && !datasetsLoading) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-center">
+          <h2 className="text-lg font-semibold">
+            No se pudieron cargar los datos del juego
+          </h2>
+
+          <p className="mt-2 text-muted-foreground">
+            Verificá tu conexión e intentá nuevamente.
+          </p>
+
+          <button
+            type="button"
+            onClick={retryDatasets}
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (datasetsRetrying) {
+    return <LoadingScreen message="Reintentando..." />;
   }
 
   if (!contentHydrated) {
