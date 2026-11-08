@@ -10,6 +10,7 @@ import {
   computeDatasetsReady,
   getRequiredGlobalDatasets,
 } from "@/lib/datasets/globalDatasetNeeds";
+import { isGlobalReadEnabled } from "@/lib/datasets/globalReads";
 
 function buildScopeKey(context, scopeId) {
   if (context === "global") return "global";
@@ -77,7 +78,25 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
   const competitions = useGameDatasetStore((s) => s.competitions);
   const nationalTeams = useGameDatasetStore((s) => s.nationalTeams);
 
-  const { players: rawGlobalPlayers, loaded: globalLoaded } = useAllPlayers();
+  /*
+   * Lectura global de IndexedDB SOLO cuando el resultado se
+   * usa: players/coaches declarados por config EN contexto
+   * global (fallbacks de grid/bingo/moreOrLess incluidos).
+   * Hooks SIEMPRE montados; el effect interno decide.
+   */
+  const globalPlayersEnabled = isGlobalReadEnabled({
+    needs: needsPlayers,
+    context,
+  });
+
+  const globalCoachesEnabled = isGlobalReadEnabled({
+    needs: needsCoaches,
+    context,
+  });
+
+  const { players: rawGlobalPlayers, loaded: globalLoaded } = useAllPlayers({
+    enabled: globalPlayersEnabled,
+  });
 
   const globalPlayers = useMemo(() => {
     if (!needsPlayers || context !== "global") return [];
@@ -86,7 +105,9 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
   }, [rawGlobalPlayers, needsPlayers, context]);
 
   const { coaches: rawGlobalCoaches, loaded: globalCoachesLoaded } =
-    useAllCoaches();
+    useAllCoaches({
+      enabled: globalCoachesEnabled,
+    });
 
   const globalCoaches = useMemo(() => {
     if (!needsCoaches || context !== "global") return [];
