@@ -4,6 +4,8 @@ import { useMemo } from "react";
 
 import { useGameDatasets } from "@/hooks/useGameDatasets";
 import { useGameDatasetStore } from "@/stores/gameDatasetStore";
+import { GLOBAL_READ_STATUS } from "@/lib/db/globalReadRunner";
+import { computeGlobalReadsPending } from "@/lib/datasets/globalReads";
 import { useAllPlayers } from "@/hooks/useAllPlayers";
 import { useAllCoaches } from "@/hooks/useAllCoaches";
 import {
@@ -38,6 +40,7 @@ export function useGameResources({
   context,
   datasetScopeId,
   datasetRetryToken = 0,
+  globalReadsRetryToken = 0,
 }) {
   const requiredDatasets = useMemo(() => {
     return gameDefinition.datasets || [];
@@ -100,8 +103,14 @@ export function useGameResources({
     context,
   });
 
-  const { players: rawGlobalPlayers, loaded: globalLoaded } = useAllPlayers({
+  const {
+    players: rawGlobalPlayers,
+    loaded: globalLoaded,
+    error: globalPlayersError,
+    settledToken: globalPlayersSettledToken,
+  } = useAllPlayers({
     enabled: globalPlayersEnabled,
+    retryToken: globalReadsRetryToken,
   });
 
   const globalPlayers = useMemo(() => {
@@ -110,10 +119,15 @@ export function useGameResources({
     return normalizeGlobalPlayers(rawGlobalPlayers);
   }, [rawGlobalPlayers, needsPlayers, context]);
 
-  const { coaches: rawGlobalCoaches, loaded: globalCoachesLoaded } =
-    useAllCoaches({
-      enabled: globalCoachesEnabled,
-    });
+  const {
+    coaches: rawGlobalCoaches,
+    loaded: globalCoachesLoaded,
+    error: globalCoachesError,
+    settledToken: globalCoachesSettledToken,
+  } = useAllCoaches({
+    enabled: globalCoachesEnabled,
+    retryToken: globalReadsRetryToken,
+  });
 
   const globalCoaches = useMemo(() => {
     if (!needsCoaches || context !== "global") return [];
@@ -165,11 +179,48 @@ export function useGameResources({
    * que pueden seguir cargando DESPUES de que los datasets
    * terminaron bien. Derivarlo mostraria un falso error.
    */
+
+  /*
+   * Estados de las lecturas globales (useAllPlayers/useAllCoaches).
+   * INDEPENDIENTES de datasetsFailed: otros pipeline, otro error.
+   *
+   *   - pending:    habilitada, sin terminar y sin error (en curso)
+   *   - failed:     alguna habilitada termino en ERROR real
+   *   - unavailable: alguna falla es de IDB no utilizable
+   *                  (reintentar no puede funcionar sin recargar)
+   * Solo cuentan hooks HABILITADOS: en club/competition o juegos
+   * sin players/coaches declarados no hay lectura ni fallo.
+   */
+  const globalReadsFailed = Boolean(globalPlayersError || globalCoachesError);
+
+  const globalReadsUnavailable =
+    globalPlayersError === GLOBAL_READ_STATUS.UNAVAILABLE ||
+    globalCoachesError === GLOBAL_READ_STATUS.UNAVAILABLE;
+
+  /* Pending por confirmacion de token (epochs), NO por
+     !loaded && !error: con error anterior visible el derivado
+     daba false y el ciclo "Reintentando" se cortaba antes de
+     que la nueva lectura arrancara. */
+  const globalReadsPending = computeGlobalReadsPending({
+    retryToken: globalReadsRetryToken,
+    playersEnabled: globalPlayersEnabled,
+    playersSettledToken: globalPlayersSettledToken,
+    coachesEnabled: globalCoachesEnabled,
+    coachesSettledToken: globalCoachesSettledToken,
+  });
+
+  const globalReadsEnabled = globalPlayersEnabled || globalCoachesEnabled;
+
   return {
     ready,
 
     datasetsLoading,
     datasetsFailed,
+
+    globalReadsEnabled,
+    globalReadsPending,
+    globalReadsFailed,
+    globalReadsUnavailable,
 
     players,
     coaches,

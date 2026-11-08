@@ -157,9 +157,13 @@ function GameRuntime(props) {
 
   /* ================= DATASETS ================= */
 
-  /* Reintento MANUAL de datasets (token consumido por el
-     effect de carga como dependencia). */
+  /* Reintento MANUAL (tokens consumidos como dependencias):
+     datasets descargados + lecturas globales IndexedDB. Cada
+     pipeline re-ejecuta solo lo que fallo (los hooks ya
+     exitosos no repiten su lectura). */
   const [datasetsRetryToken, setDatasetsRetryToken] = useState(0);
+
+  const [globalReadsRetryToken, setGlobalReadsRetryToken] = useState(0);
 
   const [datasetsRetrying, setDatasetsRetrying] = useState(false);
 
@@ -167,6 +171,9 @@ function GameRuntime(props) {
     ready: datasetsReady,
     datasetsLoading,
     datasetsFailed,
+    globalReadsPending,
+    globalReadsFailed,
+    globalReadsUnavailable,
     players,
     coaches,
     clubs,
@@ -177,20 +184,25 @@ function GameRuntime(props) {
     context,
     datasetScopeId,
     datasetRetryToken: datasetsRetryToken,
+    globalReadsRetryToken,
   });
 
   const retryDatasets = useCallback(() => {
     setDatasetsRetrying(true);
     setDatasetsRetryToken((t) => t + 1);
+    setGlobalReadsRetryToken((t) => t + 1);
   }, []);
 
-  /* Fin de la espera visual del reintento manual: cuando la
-     corrida (que puede tardar) termina, datasetsLoading cae. */
+  /* Fin de la espera visual del reintento manual: cuando TODOS
+     los pipelines reintentados terminen (datasetsLoading y
+     globalReadsPending caen). Hooks deshabilitados (club/
+     competition, juegos sin players/coaches) no sostienen la
+     pantalla: globalReadsPending es false para ellos. */
   useEffect(() => {
-    if (!datasetsLoading) {
+    if (!datasetsLoading && !globalReadsPending) {
       setDatasetsRetrying(false);
     }
-  }, [datasetsLoading]);
+  }, [datasetsLoading, globalReadsPending]);
 
   /* ================= PROGRESS ================= */
 
@@ -345,12 +357,52 @@ function GameRuntime(props) {
     );
   }
 
-  /* ================= DATASETS: FALLA VISIBLE =================
-     Solo cuando la corrida TERMINO (loading=false) y aun faltan
-     datasets REQUERIDOS por este motor. Wordle/connections/etc.
-     (sin requisito de globals) nunca llegan aqui por clubs/NT. */
+  /* ================= DATASETS + LECTURAS GLOBALES: FALLA VISIBLE
+     Solo cuando las corridas TERMINARON (datasetsLoading=false y
+     globalReadsPending=false) y aún hay un error REAL:
+       - datasetsFailed:      pipeline Worker/datasets descargados
+       - globalReadsFailed:   reconstruccion IndexedDB
+     Ambos son errores de pipelines SEPARADOS; nunca se deduce
+     uno desde !ready. Wordle/connections/etc. (sin datasets
+     declarados en context global) nunca entran aqui. */
 
-  if (!datasetsRetrying && datasetsFailed && !datasetsLoading) {
+  const resourcesFailedNow =
+    (datasetsFailed || globalReadsFailed) &&
+    !datasetsLoading &&
+    !globalReadsPending;
+
+  if (!datasetsRetrying && resourcesFailedNow) {
+    /*
+     * IndexedDB no utilizable (guard envenenado o soporte
+     * ausente): reintentar NO puede tener exito. No mostramos
+     * un botón Reintentar que nunca funcionaría: la unica
+     * via es recargar (progreso y partidas persisten en
+     * localStorage).
+     */
+    if (globalReadsUnavailable) {
+      return (
+        <div className="flex items-center justify-center p-8">
+          <div className="text-center">
+            <h2 className="text-lg font-semibold">
+              Los datos locales no están disponibles
+            </h2>
+
+            <p className="mt-2 text-muted-foreground">
+              Recargá la página para reintentar la carga.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-6 inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+            >
+              Recargar página
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
