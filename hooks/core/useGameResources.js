@@ -6,6 +6,10 @@ import { useGameDatasets } from "@/hooks/useGameDatasets";
 import { useGameDatasetStore } from "@/stores/gameDatasetStore";
 import { useAllPlayers } from "@/hooks/useAllPlayers";
 import { useAllCoaches } from "@/hooks/useAllCoaches";
+import {
+  computeDatasetsReady,
+  getRequiredGlobalDatasets,
+} from "@/lib/datasets/globalDatasetNeeds";
 
 function buildScopeKey(context, scopeId) {
   if (context === "global") return "global";
@@ -38,8 +42,21 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
 
   const datasetScopeKey = buildScopeKey(context, datasetScopeId);
 
+  /*
+   * Datasets globales que este motor realmente consume
+   * (lógica + autocompletados + fallbacks de bingo). Motor
+   * desconocido => los tres (conservador).
+   */
+  const engineKey = gameDefinition?.engine ?? null;
+
+  const requiredGlobalDatasets = useMemo(
+    () => getRequiredGlobalDatasets(engineKey),
+    [engineKey],
+  );
+
   useGameDatasets({
     datasets: requiredDatasets,
+    requiredGlobalDatasets,
     context,
     entityId: datasetScopeId,
   });
@@ -81,39 +98,35 @@ export function useGameResources({ gameDefinition, context, datasetScopeId }) {
 
   const coaches = context === "global" ? globalCoaches : scopedCoaches;
 
-  const ready = useMemo(() => {
-    if (!clubsLoaded || !competitionsLoaded || !nationalTeamsLoaded)
-      return false;
-
-    if (needsPlayers) {
-      if (context === "global") {
-        if (!globalLoaded || !Array.isArray(players)) return false;
-      } else {
-        if (!Array.isArray(players)) return false;
-      }
-    }
-
-    if (needsCoaches) {
-      if (context === "global") {
-        if (!globalCoachesLoaded || !Array.isArray(coaches)) return false;
-      } else {
-        if (!Array.isArray(coaches)) return false;
-      }
-    }
-
-    return true;
-  }, [
-    clubsLoaded,
-    competitionsLoaded,
-    nationalTeamsLoaded,
-    players,
-    coaches,
-    needsPlayers,
-    needsCoaches,
-    context,
-    globalLoaded,
-    globalCoachesLoaded,
-  ]);
+  const ready = useMemo(
+    () =>
+      computeDatasetsReady({
+        requiredGlobalDatasets,
+        clubsLoaded,
+        competitionsLoaded,
+        nationalTeamsLoaded,
+        needsPlayers,
+        needsCoaches,
+        context,
+        players,
+        coaches,
+        globalLoaded,
+        globalCoachesLoaded,
+      }),
+    [
+      requiredGlobalDatasets,
+      clubsLoaded,
+      competitionsLoaded,
+      nationalTeamsLoaded,
+      players,
+      coaches,
+      needsPlayers,
+      needsCoaches,
+      context,
+      globalLoaded,
+      globalCoachesLoaded,
+    ],
+  );
 
   return {
     ready,

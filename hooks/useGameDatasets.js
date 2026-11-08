@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { useGameDatasetStore } from "@/stores/gameDatasetStore";
 import { fetchDataset } from "@/lib/datasets/fetchDataset";
+import { getMissingRequiredGlobals } from "@/lib/datasets/globalDatasetNeeds";
 
 /* =============================
    HELPERS
@@ -29,7 +30,12 @@ const GLOBAL_DATASETS = ["clubs", "competitions", "nationalTeams"];
    HOOK
 ============================= */
 
-export const useGameDatasets = ({ datasets = [], context, entityId }) => {
+export const useGameDatasets = ({
+  datasets = [],
+  requiredGlobalDatasets = [],
+  context,
+  entityId,
+}) => {
   const prevScopeRef = useRef(null);
 
   const scopeKey = buildScopeKey(context, entityId);
@@ -78,9 +84,25 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
 
     const scopedDatasets = datasets.filter((d) => !GLOBAL_DATASETS.includes(d));
 
+    const needsClubs = requiredGlobalDatasets.includes("clubs");
+    const needsCompetitions = requiredGlobalDatasets.includes("competitions");
+    const needsNationalTeams = requiredGlobalDatasets.includes("nationalTeams");
+
     /* =============================
        🔥 RETRY LOGIC
     ============================= */
+
+    /*
+       Globals NECESARIOS para este motor que aun no estan
+       cargados. Un juego sin globals requeridos (wordle,
+       career, teamBuilder...) NO condiciona el retry.
+       */
+    const missingGlobals = getMissingRequiredGlobals({
+      requiredGlobalDatasets,
+      clubsLoaded,
+      competitionsLoaded,
+      nationalTeamsLoaded,
+    });
 
     const missingScopedDatasets = scopedDatasets.some((d) => {
       if (d === "players") {
@@ -95,11 +117,7 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
     });
 
     if (prevScopeRef.current === scopeKey) {
-      const needsRetry =
-        !clubsLoaded ||
-        !competitionsLoaded ||
-        !nationalTeamsLoaded ||
-        missingScopedDatasets;
+      const needsRetry = missingGlobals.length > 0 || missingScopedDatasets;
 
       if (!needsRetry) {
         return;
@@ -116,7 +134,7 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
            🌍 GLOBAL DATASETS
         ============================= */
 
-        if (!clubsLoaded) {
+        if (needsClubs && !clubsLoaded) {
           const raw = await fetchDataset({
             dataset: "clubs",
             context: "global",
@@ -127,7 +145,7 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
           }
         }
 
-        if (!competitionsLoaded) {
+        if (needsCompetitions && !competitionsLoaded) {
           const raw = await fetchDataset({
             dataset: "competitions",
             context: "global",
@@ -138,7 +156,7 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
           }
         }
 
-        if (!nationalTeamsLoaded) {
+        if (needsNationalTeams && !nationalTeamsLoaded) {
           const raw = await fetchDataset({
             dataset: "nationalTeams",
             context: "global",
@@ -219,6 +237,8 @@ export const useGameDatasets = ({ datasets = [], context, entityId }) => {
     entityId,
 
     datasets,
+
+    requiredGlobalDatasets,
 
     clubsLoaded,
     competitionsLoaded,
