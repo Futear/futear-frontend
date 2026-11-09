@@ -167,6 +167,13 @@ function GameRuntime(props) {
 
   const [datasetsRetrying, setDatasetsRetrying] = useState(false);
 
+  /* Reintento MANUAL de contenidos diarios (misma convencion
+     que datasets: token + bandera visual; el hook decide si
+     corre una peticion real, bypassando el retryAt de 1 h). */
+  const [contentRetryToken, setContentRetryToken] = useState(0);
+
+  const [contentRetrying, setContentRetrying] = useState(false);
+
   const {
     ready: datasetsReady,
     datasetsLoading,
@@ -245,7 +252,12 @@ function GameRuntime(props) {
 
   /* ================= CONTENT ================= */
 
-  const { ready: contentReady, content } = useGameContents({
+  const {
+    ready: contentReady,
+    content,
+    contentLoading,
+    contentFailed,
+  } = useGameContents({
     gameDefinition,
     context,
     scope,
@@ -259,7 +271,41 @@ function GameRuntime(props) {
      * la partida conserva su dayKey y su contenido original.
      */
     preserve: isPlayingActive && isSessionLive,
+
+    retryToken: contentRetryToken,
   });
+
+  /* -----------------------------------------------------
+     LIMITE DOCUMENTADO (caché del Worker, no corregir aqui):
+
+     El reintento manual genera EXACTAMENTE la misma URL que el
+     intento original (mismos params: context, day, games,
+     scopeId, entityId). Si la respuesta anterior quedo cacheada
+     en el Content Worker / Cloudflare, el reintento puede
+     recibir OTRA VEZ la misma respuesta cacheada (p. ej. un 200
+     con batch parcial) hasta que expire el TTL de la entrada.
+
+     El frontend ya se defiende del contenido: un 200 con un
+     juego generated obligatorio ausente se rechaza con code
+     "incomplete" (fetchDailyContents) y vuelve a mostrar la
+     pantalla de error. Pero NO forzamos cache-busting ni
+     modificamos el Worker/Cloudflare en esta etapa: la
+     correccion propia (TTL corto / cache key con intento /
+     no-cache para 200 parciales) pertenece a la capa de cache.
+  ------------------------------------------------------- */
+
+  const retryContent = useCallback(() => {
+    setContentRetrying(true);
+    setContentRetryToken((token) => token + 1);
+  }, []);
+
+  /* Fin de la espera visual del reintento manual de contenido:
+     cuando la peticion (nueva o ya enviada) termine. */
+  useEffect(() => {
+    if (!contentLoading) {
+      setContentRetrying(false);
+    }
+  }, [contentLoading]);
 
   const localDayKey = useLocalDayKey();
 
@@ -427,6 +473,41 @@ function GameRuntime(props) {
   }
 
   if (datasetsRetrying) {
+    return <LoadingScreen message="Reintentando..." />;
+  }
+
+  /* ================= CONTENIDO DIARIO: FALLA VISIBLE
+     misma pantalla que datasets: el error del lote del dia
+     (por instancia del hook: errorScopes del scope con dia
+     vigente) JAMAS queda en "Cargando..." indefinido. Solo
+     si falta contenido servible del juego actual: contenido
+     valido ya guardado NUNCA se reemplaza por el error. */
+
+  if (contentFailed && !contentReady && !contentRetrying) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-center">
+          <h2 className="text-lg font-semibold">
+            No se pudieron cargar los contenidos del juego
+          </h2>
+
+          <p className="mt-2 text-muted-foreground">
+            Verificá tu conexión e intentá nuevamente.
+          </p>
+
+          <button
+            type="button"
+            onClick={retryContent}
+            className="mt-6 inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black transition-opacity hover:opacity-90"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (contentRetrying) {
     return <LoadingScreen message="Reintentando..." />;
   }
 

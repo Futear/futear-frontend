@@ -5,11 +5,17 @@ import { useGameContentStore } from "@/stores/gameContentStore";
 import { gameUsesContent } from "@/lib/gameContent";
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
 import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
+import { runDailyContentsLoad } from "@/lib/game-content/dailyContentsLoadCycle";
+import {
+  createDailyContentsRequestGate,
+  findMissingGeneratedGames,
+  isDailyContentRetryAtBlocking,
+  isForeignDayFetchInFlight,
+} from "@/lib/game-content/dailyContentsGate";
 
 const CONTENT_WORKER_URL =
   "https://content-cache-worker.lucadev-arg.workers.dev";
 
-const RETRY_AFTER = 60 * 60 * 1000;
 
 /*
  * Resolucion de contenido:
@@ -48,8 +54,40 @@ export function useGameContents({
   scope,
   games,
   preserve = false,
+
+  /*
+   * Reintento MANUAL (debeReintentar presionado): incrementa
+   * cada click. Un token nuevo BYPASEA el retryAt anterior
+   * (1 h) del mismo dia y ejecuta una peticion real nueva.
+   */
+  retryToken = 0,
 }) {
   const loadingRef = useRef(false);
+
+  /* Gate de secuencia: una respuesta tardia de un intento
+     obsoleto (reintento nuevo, cambio de dia o desmontaje)
+     ya no es "actual" y NO se aplica al store. */
+  const requestGateRef = useRef(null);
+
+  if (requestGateRef.current === null) {
+    requestGateRef.current = createDailyContentsRequestGate();
+  }
+
+  /* Dia del fetch EN VUELO de esta instancia: el guard de
+     carga lo usa para distinguir "esperar" (mismo dia, sin
+     duplicados) de "fetch de otro dia en vuelo" (cambio de
+     localDay a mitad de peticion: no debe omitir el fetch
+     del dia nuevo). */
+  const inFlightDayRef = useRef(null);
+
+  /* Cancelacion SOLO por desmontaje: el flip de isLoading
+     provocado por la propia peticion re-ejecuta el efecto y
+     NO es una cancelacion del intento activo (fix ciclo 1). */
+  const mountedRef = useRef(true);
+
+  /* Ultimo token visto: su cambio marca el reintento manual
+     vigente (patron retryToken de useGameDatasets). */
+  const lastRetryTokenRef = useRef(retryToken);
 
   /* =========================================================
      STORE
@@ -134,6 +172,14 @@ export function useGameContents({
       }));
   }, [games, context, usesContent, localDay]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   /* =========================================================
      LOAD CONTENTS
   ========================================================= */
@@ -149,8 +195,28 @@ export function useGameContents({
 
     const currentVersion = scopeVersion;
 
+    /* Validez por COMPLETITUD: el batch del dia solo sirve si
+       contiene TODOS los juegos generated obligatorios
+       solicitados (los manuales pueden faltar legitimamente:
+       sin documento admin para el dia). Un batch parcial
+       guardado en localStorage con version=day NO congelara
+       el LoadingScreen: cae al fetch y se recupera del
+       backend, sin invalidar el resto del contenido ni tocar
+       sesiones/progreso/partidas. */
     if (currentVersion === localDay) {
-      return;
+      const storedMissingGenerated = findMissingGeneratedGames(
+        scopeContents?.data,
+        contentGames,
+      );
+
+      if (storedMissingGenerated.length === 0) {
+        return;
+      }
+
+      console.warn("[GameContent] Batch del dia parcial: recuperando", {
+        scopeKey,
+        missingGames: storedMissingGenerated,
+      });
     }
 
     /* -------------------------------------------------------
@@ -169,18 +235,44 @@ export function useGameContents({
       return;
     }
 
-    if (isLoading || loadingRef.current) {
+    /* Carga en curso del MISMO dia: esperar (sin peticiones
+       duplicadas). Un fetch en vuelo de OTRO dia (el usuario
+       cruzo medianoche durante la peticion) NO omite el fetch
+       del dia nuevo: el gate de secuencia obsoleto aquel
+       intento y la carga del dia vigente arranca ya. */
+    if (
+      (isLoading || loadingRef.current) &&
+      !isForeignDayFetchInFlight({
+        isLoading,
+        loadingInFlight: loadingRef.current,
+        inFlightDay: inFlightDayRef.current,
+        localDay,
+      })
+    ) {
       return;
     }
 
     /* -------------------------------------------------------
        Retry protection
+       ---------------------------------------------------------
+
+       El retryAt (1 h) solo se aplica a la carga AUTOMATICA.
+       Un reintento manual (retryToken recien incrementado)
+       ignora la espera: el usuario presiono Reintentar y
+       espera una peticion real nueva.
     ------------------------------------------------------- */
 
+    const manualRetry = lastRetryTokenRef.current !== retryToken;
+
+    lastRetryTokenRef.current = retryToken;
+
     if (
-      errorScope &&
-      errorScope.day === localDay &&
-      Date.now() < errorScope.retryAt
+      isDailyContentRetryAtBlocking({
+        errorScope,
+        localDay,
+        now: Date.now(),
+        manualRetry,
+      })
     ) {
       return;
     }
@@ -189,56 +281,50 @@ export function useGameContents({
        Fetch
     ------------------------------------------------------- */
 
-    async function load() {
-      loadingRef.current = true;
+    const requiredGeneratedGameTypes = contentGames
+      .filter((game) => game.source === "generated")
+      .map((game) => game.gameType);
 
-      try {
-        setLoadingScope(scopeKey, true);
+    const params = new URLSearchParams({
+      context,
+      day: localDay,
+      games: JSON.stringify(contentGames),
+    });
 
-        const params = new URLSearchParams({
-          context,
-          day: localDay,
-          games: JSON.stringify(contentGames),
-        });
-
-        if (context !== "global" && contentScopeId) {
-          params.append("scopeId", String(contentScopeId));
-        }
-
-        if (context !== "global" && entityId) {
-          params.append("entityId", String(entityId));
-        }
-
-        const res = await fetch(
-          `${CONTENT_WORKER_URL}/api/game-contents/batch?${params.toString()}`,
-        );
-
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-
-        const data = await res.json();
-
-        setScopeContents(scopeKey, {
-          version: localDay,
-          data: data?.data || {},
-        });
-
-        clearErrorScope(scopeKey);
-      } catch (err) {
-        console.error("[useGameContents]", err);
-
-        setErrorScope(scopeKey, {
-          day: localDay,
-          retryAt: Date.now() + RETRY_AFTER,
-        });
-      } finally {
-        loadingRef.current = false;
-        setLoadingScope(scopeKey, false);
-      }
+    if (context !== "global" && contentScopeId) {
+      params.append("scopeId", String(contentScopeId));
     }
 
-    load();
+    if (context !== "global" && entityId) {
+      params.append("entityId", String(entityId));
+    }
+
+    /* Ciclo de la peticion (transporte + estado de la
+       peticion). El policy ya fijo el dia localDay.
+       - Sin cancelacion por cleanup del efecto: el flip de
+         isLoading del propio loading NO invalida la respuesta
+         activa (antes: 1er fetch descartado + fetch duplicado;
+         la obsolescencia la resuelve el gate).
+       - El intento superseded por el fetch del dia nuevo no
+         libera el estado de carga que pertenece al vigente
+         (fix ciclo 2).
+    */
+    runDailyContentsLoad({
+      gate: requestGateRef.current,
+      loadingRef,
+      inFlightDayRef,
+      localDay,
+      scopeKey,
+      url: `${CONTENT_WORKER_URL}/api/game-contents/batch?${params.toString()}`,
+      requiredGeneratedGameTypes,
+      setLoadingScope,
+      setScopeContents,
+      clearErrorScope,
+      setErrorScope,
+      isMounted: () => mountedRef.current,
+    });
+
+    return undefined;
   }, [
     hydrated,
     usesContent,
@@ -250,12 +336,14 @@ export function useGameContents({
     localDay,
     preserve,
     scopeVersion,
+    scopeContents?.data,
     isLoading,
     errorScope,
     setLoadingScope,
     setScopeContents,
     setErrorScope,
     clearErrorScope,
+    retryToken,
   ]);
 
   /* =========================================================
@@ -285,8 +373,38 @@ export function useGameContents({
 
   const ready = !usesContent || !!content;
 
+  /* Estados del lote (por scope, no por juego):
+     - contentLoading: hay una peticion en curso (esta u otra
+       instancia del mismo scope).
+     - contentFailed: la ultima carga del scope fallo (el
+       error vigente es del dia actual y no hay version del
+       dia servible). El contenedor decide la UI combinando
+       con ready. */
+  const contentLoading = Boolean(isLoading);
+
+  const hasValidDayContents = scopeVersion === localDay;
+
+  /* Un batch parcial del dia JAMAS es "sin error": su
+     contenido servible se conserva, pero si la recuperacion
+     del backend fallo, el error es visible (Reintentar) en
+     lugar de un LoadingScreen indefinido. */
+  const missingGeneratedNow = useMemo(
+    () => findMissingGeneratedGames(scopeContents?.data, contentGames),
+    [scopeContents?.data, contentGames],
+  );
+
+  const batchIncompleteForDay =
+    hasValidDayContents && missingGeneratedNow.length > 0;
+
+  const contentFailed =
+    Boolean(errorScope) &&
+    errorScope.day === localDay &&
+    (!hasValidDayContents || batchIncompleteForDay);
+
   return {
     ready,
     content,
+    contentLoading,
+    contentFailed,
   };
 }
