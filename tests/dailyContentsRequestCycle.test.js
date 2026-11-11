@@ -214,6 +214,10 @@ test("error: setErrorScope una unica vez con dia y retryAt (1 h), sin escrito de
     },
     setErrorScope: (key, value) => errorsSet.push(value),
     isMounted: () => true,
+    /* 503 es TRANSITORIO: el ciclo agota sus 2 reintentos
+       (delays cero para no esperar en el test) y recien
+       entonces escribe errorScope UNA vez. */
+    retryDelaysMs: [0, 0],
     fetchImpl: async () => {
       const error = new Error("HTTP 503");
       error.code = "http";
