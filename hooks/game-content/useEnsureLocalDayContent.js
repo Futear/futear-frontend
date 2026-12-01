@@ -6,11 +6,19 @@ import { useGameContentStore } from "@/stores/gameContentStore";
 import { getLocalDayKey } from "@/lib/date/dayKey";
 import { gameUsesContent } from "@/lib/gameContent";
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
-
-const CONTENT_WORKER_URL =
-  "https://content-cache-worker.lucadev-arg.workers.dev";
+import { getGameFeaturesVersion } from "@/lib/gameFeatures";
+import {
+  CONTENT_BATCH_URL_PREFIX,
+  CONTENT_BATCH_VIA_PROXY,
+  CONTENT_BATCH_PROXY_TIMEOUT_MS,
+} from "@/lib/workerUrls";
 
 const RETRY_AFTER = 60 * 60 * 1000; // 1 hora
+
+/* Version de features vigente (config/gameFeatures.json):
+   MISMA fuente que useGameContents. Viaja como fv en la URL
+   del batch y se persiste en el store junto al contenido. */
+const GAME_FEATURES_VERSION = getGameFeaturesVersion();
 
 export function useEnsureLocalDayContent({
   scopeKey,
@@ -73,7 +81,16 @@ export function useEnsureLocalDayContent({
         ? scopeContents.version.slice(0, 10)
         : null;
 
-    if (currentVersion === localDay) {
+    /* Version de features con la que llego el contenido
+       guardado. Entradas antiguas (sin el campo) quedan en
+       null: incompatibles -> se refetchean una vez. */
+    const featuresMatch =
+      (scopeContents?.features ?? null) === GAME_FEATURES_VERSION;
+
+    /* El contenido del dia actual solo es valido si es de la
+       version de features vigente: con otra, se pide de nuevo
+       con fv actualizado (nunca se sirve contenido incompatible). */
+    if (currentVersion === localDay && featuresMatch) {
       return;
     }
 
@@ -105,27 +122,55 @@ export function useEnsureLocalDayContent({
           params.append("scopeId", scopeId);
         }
 
-        const res = await fetch(
-          `${CONTENT_WORKER_URL}/api/game-contents/batch?${params}`,
-        );
+        /* Version de features: distingue la URL en las caches
+           HTTP (edge/CDN) al flippear config/gameFeatures.json. */
+        params.append("fv", GAME_FEATURES_VERSION);
 
-        if (!res.ok) {
-          setErrorScope(scopeKey, {
-            day: localDay,
-            retryAt: Date.now() + RETRY_AFTER,
+        /* Solo el modo proxy aplica timeout explicito (35s
+           + AbortController). El fetch directo conserva el
+           comportamiento actual (sin timeout). El abort
+           cae en el catch de abajo: error + retryAt. */
+        const controller =
+          CONTENT_BATCH_VIA_PROXY && typeof AbortController === "function"
+            ? new AbortController()
+            : null;
+
+        const timeoutId = controller
+          ? setTimeout(
+              () => controller.abort(),
+              CONTENT_BATCH_PROXY_TIMEOUT_MS,
+            )
+          : null;
+
+        try {
+          const res = await fetch(
+            `${CONTENT_BATCH_URL_PREFIX}?${params}`,
+            controller ? { signal: controller.signal } : undefined,
+          );
+
+          if (!res.ok) {
+            setErrorScope(scopeKey, {
+              day: localDay,
+              retryAt: Date.now() + RETRY_AFTER,
+            });
+
+            return;
+          }
+
+          const data = await res.json();
+
+          setScopeContents(scopeKey, {
+            version: localDay,
+            data: data?.data || {},
+            features: GAME_FEATURES_VERSION,
           });
 
-          return;
+          clearErrorScope(scopeKey);
+        } finally {
+          if (timeoutId) {
+            clearTimeout(timeoutId);
+          }
         }
-
-        const data = await res.json();
-
-        setScopeContents(scopeKey, {
-          version: localDay,
-          data: data?.data || {},
-        });
-
-        clearErrorScope(scopeKey);
       } catch (err) {
         console.error("[useEnsureLocalDayContent]", err);
 
@@ -147,6 +192,7 @@ export function useEnsureLocalDayContent({
     scopeId,
     contentGames,
     scopeContents?.version,
+    featuresMatch,
     isLoading,
     errorScope,
     setLoadingScope,

@@ -1,33 +1,53 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useGameContentStore } from "@/stores/gameContentStore";
 import { gameUsesContent } from "@/lib/gameContent";
 import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
 import { useLocalDayKey } from "@/lib/date/useLocalDayKey";
 import { runDailyContentsLoad } from "@/lib/game-content/dailyContentsLoadCycle";
+import { getGameFeaturesVersion } from "@/lib/gameFeatures";
 import {
   createDailyContentsRequestGate,
   findMissingGeneratedGames,
   isDailyContentRetryAtBlocking,
+  isDailyContentsRecoveryExhausted,
   isForeignDayFetchInFlight,
+  isSameDailyContentsError,
+  scheduleDailyContentsRecovery,
 } from "@/lib/game-content/dailyContentsGate";
+import {
+  CONTENT_BATCH_URL_PREFIX,
+  CONTENT_BATCH_VIA_PROXY,
+  CONTENT_BATCH_PROXY_TIMEOUT_MS,
+} from "@/lib/workerUrls";
 
-const CONTENT_WORKER_URL =
-  "https://content-cache-worker.lucadev-arg.workers.dev";
-
+/* Version de features vigente (config/gameFeatures.json):
+   viaja como fv en la URL del batch y se persiste en el store
+   junto al contenido para no servir contenido generado con
+   otra configuracion (ach0 <-> ach1). */
+const GAME_FEATURES_VERSION = getGameFeaturesVersion();
 
 /*
  * Resolucion de contenido:
  *
- * - Sin preserve: version del scope === dia local actual.
+ * - Sin preserve: version del scope === dia local actual Y
+ *   version de features === vigente (un batch del dia con
+ *   features incompatibles NO se entrega: se esta
+ *   refetcheando con fv actualizado).
  * - Con preserve (partida activa): se devuelve el contenido
  *   guardado del dia en que arranco la partida, aunque su
- *   version sea de ayer (NUNCA contenido mezclado).
+ *   version sea de ayer o su features sea de otra configuracion
+ *   (NUNCA contenido mezclado, la partida conserva lo suyo).
  * - preserve SIN contenido disponible: null (normal: la
  *   partida solo puede estar activa si ya tenia contenido).
  */
-function resolveContent(version, data, gameType, { localDay, preserve }) {
+function resolveContent(
+  version,
+  data,
+  gameType,
+  { localDay, preserve, featuresMatch },
+) {
   if (!version) {
     return null;
   }
@@ -37,6 +57,12 @@ function resolveContent(version, data, gameType, { localDay, preserve }) {
     : null;
 
   if (normalizedVersion === localDay) {
+    if (!featuresMatch && !preserve) {
+      /* Contenido del dia con otra version de features: no se
+         sirve mientras el fetch con fv vigente lo reemplaza. */
+      return null;
+    }
+
     return data?.[gameType] ?? null;
   }
 
@@ -89,6 +115,11 @@ export function useGameContents({
      vigente (patron retryToken de useGameDatasets). */
   const lastRetryTokenRef = useRef(retryToken);
 
+  /* Tick de recuperacion automatica: al vencer retryAt se
+     incrementa UNA vez para re-evaluar el efecto de carga (que
+     vuelve a pasar por el gate ya liberado). */
+  const [retryTick, setRetryTick] = useState(0);
+
   /* =========================================================
      STORE
   ========================================================= */
@@ -140,6 +171,12 @@ export function useGameContents({
   );
 
   const scopeVersion = scopeContents?.version ?? null;
+
+  /* Version de features con la que llego el contenido
+     guardado. Entradas antiguas (sin el campo) quedan en
+     null: incompatibles -> se refetchean una vez. */
+  const featuresMatch =
+    (scopeContents?.features ?? null) === GAME_FEATURES_VERSION;
 
   const isLoading = useGameContentStore((s) => s.loadingScopes?.[scopeKey]);
 
@@ -203,7 +240,7 @@ export function useGameContents({
        el LoadingScreen: cae al fetch y se recupera del
        backend, sin invalidar el resto del contenido ni tocar
        sesiones/progreso/partidas. */
-    if (currentVersion === localDay) {
+    if (currentVersion === localDay && featuresMatch) {
       const storedMissingGenerated = findMissingGeneratedGames(
         scopeContents?.data,
         contentGames,
@@ -240,10 +277,17 @@ export function useGameContents({
        cruzo medianoche durante la peticion) NO omite el fetch
        del dia nuevo: el gate de secuencia obsoleto aquel
        intento y la carga del dia vigente arranca ya. */
+    /* Lectura FRESCA del store (no el valor del render): si
+       otra instancia del mismo scope arranco la carga en este
+       mismo commit, el valor renderizado puede estar atrasado y
+       el pedido se duplicaria. */
+    const loadingNow =
+      useGameContentStore.getState().loadingScopes?.[scopeKey] ?? false;
+
     if (
-      (isLoading || loadingRef.current) &&
+      (loadingNow || loadingRef.current) &&
       !isForeignDayFetchInFlight({
-        isLoading,
+        isLoading: loadingNow,
         loadingInFlight: loadingRef.current,
         inFlightDay: inFlightDayRef.current,
         localDay,
@@ -299,6 +343,11 @@ export function useGameContents({
       params.append("entityId", String(entityId));
     }
 
+    /* Version de features: distingue la URL en las caches
+       HTTP (edge/CDN, s-maxage 1800 por URL) al flippear
+       config/gameFeatures.json. */
+    params.append("fv", GAME_FEATURES_VERSION);
+
     /* Ciclo de la peticion (transporte + estado de la
        peticion). El policy ya fijo el dia localDay.
        - Sin cancelacion por cleanup del efecto: el flip de
@@ -315,13 +364,22 @@ export function useGameContents({
       inFlightDayRef,
       localDay,
       scopeKey,
-      url: `${CONTENT_WORKER_URL}/api/game-contents/batch?${params.toString()}`,
+      url: `${CONTENT_BATCH_URL_PREFIX}?${params.toString()}`,
+      timeoutMs: CONTENT_BATCH_VIA_PROXY
+        ? CONTENT_BATCH_PROXY_TIMEOUT_MS
+        : undefined,
       requiredGeneratedGameTypes,
+      features: GAME_FEATURES_VERSION,
       setLoadingScope,
       setScopeContents,
       clearErrorScope,
       setErrorScope,
       isMounted: () => mountedRef.current,
+      /* Episodio 429: el reintento manual lo reinicia; un ciclo
+         automatico suma la recuperacion que acaba de hacer. */
+      resetEpisode: manualRetry,
+      getPrevErrorScope: () =>
+        useGameContentStore.getState().errorScopes?.[scopeKey] ?? null,
     });
 
     return undefined;
@@ -336,6 +394,7 @@ export function useGameContents({
     localDay,
     preserve,
     scopeVersion,
+    featuresMatch,
     scopeContents?.data,
     isLoading,
     errorScope,
@@ -344,7 +403,63 @@ export function useGameContents({
     setErrorScope,
     clearErrorScope,
     retryToken,
+    retryTick,
   ]);
+
+  /* =========================================================
+     RECUPERACION AUTOMATICA AL VENCER retryAt (SOLO 429)
+     =========================================================
+
+     Un UNICO timer por instancia/scope, programado por
+     scheduleDailyContentsRecovery (politica de 429 y tope de
+     recuperaciones en el gate). Al disparar solo destraba la
+     carga (retryTick): no crea peticiones por si mismo y los
+     guards de carga en vuelo siguen evitando duplicados.
+     - error distinto o episodio agotado -> no se programa nada.
+     - el reloj salto y aun no vence -> vuelve a programar sin
+       emitir pedidos.
+     Se limpia al desmontar y al cambiar de dia/scope/error. */
+  useEffect(() => {
+    if (!hydrated || !usesContent) return undefined;
+
+    const expectedRetryAt = errorScope?.retryAt;
+
+    const cancelTimer = scheduleDailyContentsRecovery({
+      errorScope,
+      localDay,
+      now: Date.now(),
+      onFire: () => {
+        if (!mountedRef.current) return;
+
+        const state = useGameContentStore.getState();
+
+        /* Otra peticion del scope sigue en vuelo: no duplicar. */
+        if (state.loadingScopes?.[scopeKey]) return;
+
+        const current = state.errorScopes?.[scopeKey];
+
+        /* El error cambio (exito, reintento manual, dia nuevo):
+           este timer ya no corresponde: el efecto nuevo programa
+           el suyo (si corresponde). */
+        if (
+          !isSameDailyContentsError({
+            errorScope: current,
+            expectedRetryAt,
+            localDay,
+          })
+        ) {
+          return;
+        }
+
+        /* Episodio 429 agotado: recuperacion SOLO manual. */
+        if (isDailyContentsRecoveryExhausted(current)) return;
+
+        setRetryTick((tick) => tick + 1);
+      },
+    });
+
+    return cancelTimer || undefined;
+  }, [hydrated, usesContent, scopeKey, localDay, errorScope, retryTick]);
 
   /* =========================================================
      CURRENT GAME CONTENT
@@ -364,7 +479,7 @@ export function useGameContents({
     scopeVersion,
     scopeContents?.data,
     gameDefinition.gameType,
-    { localDay, preserve },
+    { localDay, preserve, featuresMatch },
   );
 
   /* =========================================================
@@ -382,7 +497,12 @@ export function useGameContents({
        con ready. */
   const contentLoading = Boolean(isLoading);
 
-  const hasValidDayContents = scopeVersion === localDay;
+  /* Batch del dia solo es servible si su version de features
+     es la vigente: con otra, el contenido incompatible no
+     cuenta como valido (evita Loading eterno si el refetch
+     falla: contentFailed se activa y muestra Reintentar). */
+  const hasValidDayContents =
+    scopeVersion === localDay && featuresMatch;
 
   /* Un batch parcial del dia JAMAS es "sin error": su
      contenido servible se conserva, pero si la recuperacion

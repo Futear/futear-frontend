@@ -142,7 +142,11 @@ export const teamBuilderLogic = {
 
     const baseData = rules.getBaseData({
       ...datasets,
-      scopeId,
+      /* entityId real del club (GameContainer.datasetScopeId):
+         en contexto club datasets.scopeId = scope.entityId; en
+         global es null. El scopeId del setup no viene en los
+         argumentos reales y pisaba este valor con undefined. */
+      scopeId: scopeId ?? datasets?.scopeId ?? null,
       context: datasets.context, // ✅ FIX REAL
       content,
     });

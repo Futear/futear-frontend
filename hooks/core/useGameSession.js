@@ -14,19 +14,22 @@ export function useGameSession({
 
   /*
    * dayKey de la PARTIDA (prop desde GameRuntime):
-   * - fijado en start()/restore via onSessionDayChange,
-   * - null cuando no hay sesion activa (o se abandono).
-   * Vive FUERA del hook porque useGameContents necesita el
-   * preserve antes de crear la sesion (orden de hooks).
+   *
+   * - Se fija solamente después de iniciar correctamente.
+   * - Se restaura desde el progreso persistido.
+   * - Es null cuando no hay una sesión activa.
+   *
+   * Vive fuera de este hook porque useGameContents
+   * necesita conocerlo antes de crear la sesión.
    */
   sessionDayKey = null,
   onSessionDayChange,
 
   /*
-   * Aviso al CONTENEDOR (GameContainer) para sostener el hold
-   * de sesion desde el arranque/restauracion: start() y restore
-   * marcan activo; abandon() lo desactiva. Estado de mount, no
-   * persiste tras navegar.
+   * Informa al contenedor si existe una sesión activa.
+   *
+   * Una inicialización fallida nunca debe activar el hold
+   * de contenido del día.
    */
   onSessionActiveChange,
 }) {
@@ -45,65 +48,146 @@ export function useGameSession({
     upsertGameProgress,
   } = logic.persistence;
 
-  // 👇 NUEVO
+  /* =========================================================
+     BOOTSTRAP
+  ========================================================= */
+
   const bootstrapDoneRef = useRef(false);
+
   const [bootstrapping, setBootstrapping] = useState(true);
 
   const pendingRestoreRef = useRef(false);
 
-  /* Estable entre renders (requisito de las deps de effects). */
+  /*
+   * Callback estable cuando el contenedor no proporciona
+   * un manejador de sesión activa.
+   */
   const activeSessionChange = useMemo(
     () => onSessionActiveChange ?? (() => {}),
     [onSessionActiveChange],
   );
 
-  /* ================= RESTORE ================= */
-  /* ================= BOOTSTRAP ================= */
+  /* =========================================================
+     RESTORE / BOOTSTRAP
+
+     El estado persistido nunca se considera restaurado
+     hasta que gameLogic.start() confirma el éxito.
+
+     Si falla:
+       - no se marca una sesión activa;
+       - no se congela el contenido;
+       - no se inicia el flujo playing;
+       - se libera el bootstrap;
+       - useGameLogic expone el error al contenedor.
+  ========================================================= */
 
   useEffect(() => {
-    if (bootstrapDoneRef.current) return;
+    if (bootstrapDoneRef.current) {
+      return;
+    }
 
-    if (!enabled) return;
-    if (!isReady) return;
-    if (!gameLogic.ready) return;
-    if (!modesHydrated) return;
+    if (!enabled) {
+      return;
+    }
 
-    const isTodayProgress = progress?.lastPlayedDay === getLocalDayKey();
+    if (!isReady) {
+      return;
+    }
+
+    if (!gameLogic.ready) {
+      return;
+    }
+
+    if (!modesHydrated) {
+      return;
+    }
+
+    const todayKey = getLocalDayKey();
+
+    const isTodayProgress = progress?.lastPlayedDay === todayKey;
+
+    /* =====================================================
+       RESTORE PLAYING
+    ===================================================== */
 
     if (isTodayProgress && progress?.status === "playing") {
       console.log("RESTORE", progress.gameData);
-
-      pendingRestoreRef.current = true;
-
       console.log("RESTORE SESSION MODE", progress.mode);
 
       /*
-       * Partida restaura a del dia de hoy: conserva el dayKey
-       * con el que fue iniciada (igual a lastPlayedDay).
+       * Primero intentamos reconstruir la lógica.
+       *
+       * No modificamos el día, el flujo ni el hold
+       * hasta conocer el resultado.
        */
-      onSessionDayChange(progress?.lastPlayedDay || getLocalDayKey());
-
-      activeSessionChange(true);
-
-      gameLogic.start(progress.mode, progress.gameData);
+      const restored = gameLogic.start(progress.mode, progress.gameData);
 
       bootstrapDoneRef.current = true;
 
+      if (!restored) {
+        pendingRestoreRef.current = false;
+
+        /*
+         * No borramos el progreso persistido.
+         *
+         * El error puede ser temporal o depender de
+         * contenido que aún deba corregirse.
+         */
+        activeSessionChange(false);
+
+        onSessionDayChange(null);
+
+        gameFlow.showStart();
+
+        setBootstrapping(false);
+
+        return;
+      }
+
+      /*
+       * El inicio fue válido.
+       *
+       * Conservamos el día original de la partida
+       * y activamos la retención de contenido.
+       */
+      endedRef.current = false;
+
+      pendingRestoreRef.current = true;
+
+      onSessionDayChange(progress.lastPlayedDay);
+
+      activeSessionChange(true);
+
+      /*
+       * El cambio a la pantalla playing se realiza
+       * en RESTORE FLOW cuando el estado ya aparece
+       * en useGameLogic.
+       */
       return;
     }
+
+    /* =====================================================
+       RESTORE FINISHED
+    ===================================================== */
 
     if (isTodayProgress && progress?.status === "finished") {
       gameFlow.finishGame();
 
       bootstrapDoneRef.current = true;
+
       setBootstrapping(false);
 
       return;
     }
 
+    /* =====================================================
+       NEW SESSION
+    ===================================================== */
+
     gameFlow.showStart();
 
     bootstrapDoneRef.current = true;
+
     setBootstrapping(false);
   }, [
     enabled,
@@ -117,11 +201,21 @@ export function useGameSession({
     activeSessionChange,
   ]);
 
-  /* ================= SAVE PLAYING ================= */
+  /* =========================================================
+     SAVE PLAYING
+
+     Solo guardamos partidas que realmente están
+     en fase playing y contienen un estado válido.
+  ========================================================= */
 
   useEffect(() => {
-    if (!gameLogic.isPlaying) return;
-    if (!gameLogic.state) return;
+    if (!gameLogic.isPlaying) {
+      return;
+    }
+
+    if (gameLogic.state == null) {
+      return;
+    }
 
     console.log("SAVE", gameLogic.state);
     console.log("MODE SAVE", {
@@ -143,8 +237,9 @@ export function useGameSession({
       gameData: gameLogic.state,
 
       /*
-       * Atribucion diaria: un write a las 00:02 de una partida
-       * iniciada a las 23:58 se guarda con el dayKey original.
+       * Una partida iniciada antes de medianoche
+       * conserva el día original, aunque se guarde
+       * después de las 00:00.
        */
       dayKey: sessionDayKey,
     });
@@ -158,12 +253,26 @@ export function useGameSession({
     sessionDayKey,
   ]);
 
-  /* ================= RESTORE FLOW ================= */
+  /* =========================================================
+     RESTORE FLOW
+
+     El estado se establece de forma asíncrona en React.
+     Esperamos a que aparezca la partida restaurada
+     antes de cambiar el flujo a playing.
+  ========================================================= */
 
   useEffect(() => {
-    if (!pendingRestoreRef.current) return;
-    if (!gameLogic.isPlaying) return;
-    if (!gameLogic.state) return;
+    if (!pendingRestoreRef.current) {
+      return;
+    }
+
+    if (!gameLogic.isPlaying) {
+      return;
+    }
+
+    if (gameLogic.state == null) {
+      return;
+    }
 
     pendingRestoreRef.current = false;
 
@@ -172,14 +281,22 @@ export function useGameSession({
     setBootstrapping(false);
   }, [gameLogic.isPlaying, gameLogic.state, gameFlow]);
 
-  /* ================= FINISH ================= */
+  /* =========================================================
+     FINISH
+  ========================================================= */
 
   useEffect(() => {
-    if (!gameLogic.isFinished) return;
+    if (!gameLogic.isFinished) {
+      return;
+    }
 
-    if (endedRef.current) return;
+    if (endedRef.current) {
+      return;
+    }
 
-    if (!gameLogic.result) return;
+    if (!gameLogic.result) {
+      return;
+    }
 
     endedRef.current = true;
 
@@ -204,8 +321,9 @@ export function useGameSession({
       gameData: gameLogic.state,
 
       /*
-       * El resultado de una partida anterior NO se atribuye al
-       * dia nuevo: vale el dayKey del dia en que arranco.
+       * El resultado pertenece al día en que
+       * comenzó la partida, no al día actual
+       * si terminó después de medianoche.
        */
       dayKey: sessionDayKey,
     });
@@ -215,6 +333,7 @@ export function useGameSession({
     gameLogic.isFinished,
     gameLogic.result,
     gameLogic.state,
+    gameLogic.mode,
     persistGroupKey,
     scopeId,
     upsertGameProgress,
@@ -222,15 +341,40 @@ export function useGameSession({
     sessionDayKey,
   ]);
 
-  /* ================= START ================= */
+  /* =========================================================
+     START
+
+     Contrato:
+       true  -> inicio correcto.
+       false -> inicialización rechazada.
+
+     El flujo y el hold de contenido se activan
+     únicamente después del éxito.
+  ========================================================= */
 
   const start = useCallback(
     (selectedMode, restoredState = null) => {
+      /*
+       * Primero intentamos crear la partida.
+       * gameLogic.start() valida el resultado de setup().
+       */
+      const started = gameLogic.start(selectedMode, restoredState);
+
+      if (!started) {
+        return false;
+      }
+
       endedRef.current = false;
 
+      pendingRestoreRef.current = false;
+
+      setEndResult(null);
+      setEndState(null);
+
       /*
-       * El dayKey de la partida queda fijo en el momento del
-       * arranque (00:00 locales se detecta aparte).
+       * Fijamos el día al momento del inicio.
+       * Las futuras actualizaciones del estado
+       * conservarán esta atribución diaria.
        */
       onSessionDayChange(getLocalDayKey());
 
@@ -240,26 +384,30 @@ export function useGameSession({
 
       gameFlow.startGame();
 
-      gameLogic.start(selectedMode, restoredState);
+      return true;
     },
     [gameLogic, gameFlow, onSessionDayChange, activeSessionChange],
   );
 
-  /* ================= ABANDON ================= */
+  /* =========================================================
+     ABANDON
 
-  /*
-   * Transicion controlada al desafio nuevo (banner "Jugar el
-   * nuevo desafio" u abandono del usuario):
-   *
-   * - limpia el estado del juego y la bandera de restore,
-   * - nulifica el dayKey de sesion ( preserve=false ->
-   *   useGameContents puede pedir el contenido del dia nuevo),
-   * - vuelve al StartScreen conservando el progreso local del
-   *   dia anterior tal como quedo (sin mezclar fechas).
-   */
+     Transición controlada al siguiente desafío.
+
+     - Resetea la lógica.
+     - Limpia el estado de restauración pendiente.
+     - Desactiva la retención del contenido anterior.
+     - Regresa a StartScreen.
+     - No elimina el progreso persistido.
+  ========================================================= */
+
   const abandon = useCallback(() => {
     endedRef.current = false;
+
     pendingRestoreRef.current = false;
+
+    setEndResult(null);
+    setEndState(null);
 
     onSessionDayChange(null);
 
@@ -271,6 +419,10 @@ export function useGameSession({
 
     gameFlow.showStart();
   }, [gameLogic, gameFlow, onSessionDayChange, activeSessionChange]);
+
+  /* =========================================================
+     PUBLIC API
+  ========================================================= */
 
   return {
     bootstrapping,

@@ -17,17 +17,30 @@ import assert from "node:assert/strict";
 
 import {
   DAILY_CONTENTS_RETRY_AFTER_MS,
+  resolveDailyContentsErrorRetry,
   runDailyContentsLoad,
 } from "@/lib/game-content/dailyContentsLoadCycle";
 import {
   createDailyContentsRequestGate,
+  DAILY_CONTENTS_RATE_LIMITED_CODE,
+  DAILY_CONTENTS_RATE_LIMIT_MAX_AUTO_RECOVERIES,
+  isDailyContentRetryAtBlocking,
+  isDailyContentsRecoveryExhausted,
   isTransientDailyContentsError,
+  resolveDailyContentsRecoveryPlan,
 } from "@/lib/game-content/dailyContentsGate";
 
 const DAY = "2026-11-11";
+const NOW = Date.UTC(2026, 10, 11, 12, 0, 0);
 const URL_OK = "https://worker.example/api/game-contents/batch?day=x";
 
-const httpError = (status) => ({ ok: false, status });
+const httpError = (status, headers = null) => ({
+  ok: false,
+  status,
+  ...(headers
+    ? { headers: { get: (name) => headers[name.toLowerCase()] ?? null } }
+    : {}),
+});
 
 const okResponse = (data) => ({
   ok: true,
@@ -187,6 +200,7 @@ test("504 x3: reintentos agotados -> errorScope del dia con retryAt (pantalla de
   assert.equal(harness.writes.length, 0);
   assert.equal(harness.errorsSet.length, 1);
   assert.equal(harness.errorsSet[0].day, DAY);
+  assert.equal(harness.errorsSet[0].code, "http");
   assert.ok(
     harness.errorsSet[0].retryAt >= before + DAILY_CONTENTS_RETRY_AFTER_MS - 5,
   );
@@ -354,6 +368,7 @@ test("isTransientDailyContentsError: 502/503/504/timeout/incomplete SI; 400/401/
   assert.equal(isTransientDailyContentsError({ code: "http", status: 400 }), false);
   assert.equal(isTransientDailyContentsError({ code: "http", status: 401 }), false);
   assert.equal(isTransientDailyContentsError({ code: "http", status: 404 }), false);
+  assert.equal(isTransientDailyContentsError({ code: "http", status: 429 }), false);
   assert.equal(isTransientDailyContentsError({ code: "http", status: 500 }), false);
   assert.equal(isTransientDailyContentsError({ code: "invalid" }), false);
   assert.equal(isTransientDailyContentsError({ code: "network" }), false);
@@ -601,4 +616,378 @@ test("respuesta antigua tras supersede: cero escritura, el vigente conserva SU s
 
   assert.equal(oldCalls, 1);
   assert.equal(writes.length, 1, "el snapshot vigente NO es pisado");
+});
+
+/* =========================================================
+   12. HTTP 429: SIN REINTENTOS INMEDIATOS Y RETRYAT FIJO CORTO
+   ========================================================= */
+
+test("429 con Retry-After: UNA solicitud y retryAt fijo = now + Retry-After", async () => {
+  const gate = createDailyContentsRequestGate();
+  const queue = fetchQueue([
+    { response: httpError(429, { "retry-after": "45" }) },
+  ]);
+  const harness = makeHarness({ gate });
+
+  await runDailyContentsLoad({
+    gate,
+    loadingRef: harness.loading,
+    inFlightDayRef: harness.inFlightDay,
+    localDay: DAY,
+    scopeKey: harness.scopeKey,
+    url: URL_OK,
+    requiredGeneratedGameTypes: ["bingo"],
+    retryDelaysMs: [1, 1],
+    nowFn: () => NOW,
+    ...harness.handlers,
+    isMounted: () => true,
+    fetchImpl: queue.fetchImpl,
+  });
+
+  assert.deepEqual(queue.calls, [0], "429 NO entra en los reintentos de 1,5/2,5 s");
+  assert.equal(harness.writes.length, 0, "nunca contenido tras 429");
+  assert.deepEqual(harness.errorsSet, [
+    {
+      day: DAY,
+      code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+      retryAt: NOW + 45_000,
+      autoRetries: 0,
+    },
+  ]);
+});
+
+test("429 sin Retry-After o invalido: retryAt = now + 60 s (nunca 1 h)", async () => {
+  for (const headers of [undefined, { "retry-after": "x" }]) {
+    const gate = createDailyContentsRequestGate();
+    const queue = fetchQueue([{ response: httpError(429, headers) }]);
+    const harness = makeHarness({ gate });
+
+    await runDailyContentsLoad({
+      gate,
+      loadingRef: harness.loading,
+      inFlightDayRef: harness.inFlightDay,
+      localDay: DAY,
+      scopeKey: harness.scopeKey,
+      url: URL_OK,
+      retryDelaysMs: [1, 1],
+      nowFn: () => NOW,
+      ...harness.handlers,
+      isMounted: () => true,
+      fetchImpl: queue.fetchImpl,
+    });
+
+    assert.deepEqual(queue.calls, [0]);
+    assert.deepEqual(harness.errorsSet, [
+      {
+        day: DAY,
+        code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+        retryAt: NOW + 60_000,
+        autoRetries: 0,
+      },
+    ]);
+  }
+});
+
+test("429: Retry-After mayor al maximo se guarda acotado a 120 s", async () => {
+  const gate = createDailyContentsRequestGate();
+  const queue = fetchQueue([
+    { response: httpError(429, { "retry-after": "9999" }) },
+  ]);
+  const harness = makeHarness({ gate });
+
+  await runDailyContentsLoad({
+    gate,
+    loadingRef: harness.loading,
+    inFlightDayRef: harness.inFlightDay,
+    localDay: DAY,
+    scopeKey: harness.scopeKey,
+    url: URL_OK,
+    retryDelaysMs: [0, 0],
+    nowFn: () => NOW,
+    ...harness.handlers,
+    isMounted: () => true,
+    fetchImpl: queue.fetchImpl,
+  });
+
+  assert.equal(harness.errorsSet[0].retryAt, NOW + 120_000);
+});
+
+test("resolveDailyContentsErrorRetry: 429 corto; 503/504 conservan 1 h", () => {
+  assert.deepEqual(
+    resolveDailyContentsErrorRetry({
+      error: { code: "http", status: 429, retryAfterMs: 30_000 },
+      now: NOW,
+    }),
+    {
+      code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+      retryAt: NOW + 30_000,
+      autoRetries: 0,
+    },
+  );
+
+  assert.deepEqual(
+    resolveDailyContentsErrorRetry({
+      error: { code: "http", status: 429 },
+      now: NOW,
+    }),
+    {
+      code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+      retryAt: NOW + 60_000,
+      autoRetries: 0,
+    },
+  );
+
+  for (const status of [503, 504]) {
+    assert.deepEqual(
+      resolveDailyContentsErrorRetry({
+        error: { code: "http", status },
+        now: NOW,
+      }),
+      { code: "http", retryAt: NOW + DAILY_CONTENTS_RETRY_AFTER_MS },
+    );
+  }
+});
+
+test("reintento manual tras 429: ciclo nuevo con exito y errorScope limpiado", async () => {
+  const gate = createDailyContentsRequestGate();
+  const harness = makeHarness({ gate });
+  let calls = 0;
+
+  const fetchImpl = async () => {
+    const index = calls;
+    calls += 1;
+
+    if (index === 0) {
+      return httpError(429, { "retry-after": "30" });
+    }
+
+    return okResponse({ bingo: { seed: "manual-429" } });
+  };
+
+  await runDailyContentsLoad({
+    gate,
+    loadingRef: harness.loading,
+    inFlightDayRef: harness.inFlightDay,
+    localDay: DAY,
+    scopeKey: harness.scopeKey,
+    url: URL_OK,
+    requiredGeneratedGameTypes: ["bingo"],
+    retryDelaysMs: [0, 0],
+    nowFn: () => NOW,
+    ...harness.handlers,
+    isMounted: () => true,
+    fetchImpl,
+  });
+
+  assert.equal(calls, 1);
+  assert.equal(harness.errorsSet.length, 1);
+
+  /* El boton Reintentar arranca un ciclo nuevo (gate.start) y
+     bypasea el retryAt en el hook; aqui se prueba el ciclo. */
+  await runDailyContentsLoad({
+    gate,
+    loadingRef: harness.loading,
+    inFlightDayRef: harness.inFlightDay,
+    localDay: DAY,
+    scopeKey: harness.scopeKey,
+    url: URL_OK,
+    requiredGeneratedGameTypes: ["bingo"],
+    retryDelaysMs: [0, 0],
+    nowFn: () => NOW,
+    ...harness.handlers,
+    isMounted: () => true,
+    fetchImpl,
+  });
+
+  assert.equal(calls, 2);
+  assert.deepEqual(harness.writes, [
+    { version: DAY, data: { bingo: { seed: "manual-429" } } },
+  ]);
+  assert.deepEqual(harness.cleared, ["scope-1"]);
+});
+
+/* =========================================================
+   13. EPISODIO 429: TOPE DE DOS RECUPERACIONES AUTOMATICAS
+   ========================================================= */
+
+test("429 consecutivos: episodio 0 -> 1 -> 2 y detencion definitiva", async () => {
+  const gate = createDailyContentsRequestGate();
+  const harness = makeHarness({ gate });
+  let prevErrorScope = null;
+
+  for (let i = 0; i < 3; i += 1) {
+    const queue = fetchQueue([
+      { response: httpError(429, { "retry-after": "30" }) },
+    ]);
+
+    await runDailyContentsLoad({
+      gate,
+      loadingRef: harness.loading,
+      inFlightDayRef: harness.inFlightDay,
+      localDay: DAY,
+      scopeKey: harness.scopeKey,
+      url: URL_OK,
+      requiredGeneratedGameTypes: ["bingo"],
+      retryDelaysMs: [1, 1],
+      nowFn: () => NOW,
+      ...harness.handlers,
+      isMounted: () => true,
+      fetchImpl: queue.fetchImpl,
+      getPrevErrorScope: () => prevErrorScope,
+    });
+
+    assert.deepEqual(queue.calls, [0], "429: UNA solicitud por ciclo");
+
+    prevErrorScope = harness.errorsSet[i];
+  }
+
+  assert.deepEqual(
+    harness.errorsSet.map((scope) => scope.autoRetries),
+    [0, 1, 2],
+    "solicitud inicial + maximo 2 recuperaciones",
+  );
+
+  assert.equal(
+    harness.errorsSet[2].retryAt,
+    NOW + 30_000,
+    "cada intento respeta Retry-After con vencimiento fijo",
+  );
+
+  const exhausted = harness.errorsSet[2];
+
+  assert.equal(isDailyContentsRecoveryExhausted(exhausted), true);
+
+  assert.equal(
+    resolveDailyContentsRecoveryPlan({
+      errorScope: exhausted,
+      localDay: DAY,
+      now: NOW,
+    }),
+    null,
+    "sin cuarto intento: no se programa timer",
+  );
+
+  assert.equal(
+    isDailyContentRetryAtBlocking({
+      errorScope: exhausted,
+      localDay: DAY,
+      now: NOW + 10 * 60 * 60 * 1000,
+    }),
+    true,
+    "renders o cambios de dependencias NO emiten pedidos automaticos",
+  );
+
+  assert.equal(
+    isDailyContentRetryAtBlocking({
+      errorScope: exhausted,
+      localDay: DAY,
+      now: NOW,
+      manualRetry: true,
+    }),
+    false,
+    "el reintento manual sigue disponible",
+  );
+});
+
+test("reintento manual tras 429 agotado: resetEpisode reinicia el contador", async () => {
+  const gate = createDailyContentsRequestGate();
+  const harness = makeHarness({ gate });
+  const prevErrorScope = {
+    day: DAY,
+    code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+    retryAt: NOW,
+    autoRetries: DAILY_CONTENTS_RATE_LIMIT_MAX_AUTO_RECOVERIES,
+  };
+
+  const queue = fetchQueue([
+    { response: httpError(429, { "retry-after": "30" }) },
+  ]);
+
+  await runDailyContentsLoad({
+    gate,
+    loadingRef: harness.loading,
+    inFlightDayRef: harness.inFlightDay,
+    localDay: DAY,
+    scopeKey: harness.scopeKey,
+    url: URL_OK,
+    retryDelaysMs: [1, 1],
+    nowFn: () => NOW,
+    ...harness.handlers,
+    isMounted: () => true,
+    fetchImpl: queue.fetchImpl,
+    getPrevErrorScope: () => prevErrorScope,
+    resetEpisode: true,
+  });
+
+  assert.deepEqual(queue.calls, [0]);
+  assert.equal(
+    harness.errorsSet[0].autoRetries,
+    0,
+    "episodio nuevo: quedan 2 recuperaciones automaticas",
+  );
+});
+
+test("episodio de 429: cambio de dia o de code lo reinicia", () => {
+  const err429 = { code: "http", status: 429, retryAfterMs: 30_000 };
+
+  assert.equal(
+    resolveDailyContentsErrorRetry({
+      error: err429,
+      now: NOW,
+      localDay: "2026-11-12",
+      prevErrorScope: {
+        day: DAY,
+        code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+        retryAt: NOW,
+        autoRetries: DAILY_CONTENTS_RATE_LIMIT_MAX_AUTO_RECOVERIES,
+      },
+    }).autoRetries,
+    0,
+    "cambio de dia: episodio nuevo",
+  );
+
+  assert.equal(
+    resolveDailyContentsErrorRetry({
+      error: err429,
+      now: NOW,
+      localDay: DAY,
+      prevErrorScope: { day: DAY, code: "http", retryAt: NOW },
+    }).autoRetries,
+    0,
+    "el error previo no era 429: episodio nuevo",
+  );
+});
+
+test("otros errores (400/500/503): sin contador, 1 h y SIN timer automatico", () => {
+  for (const status of [400, 500, 503]) {
+    const retry = resolveDailyContentsErrorRetry({
+      error: { code: "http", status },
+      now: NOW,
+      localDay: DAY,
+      prevErrorScope: {
+        day: DAY,
+        code: DAILY_CONTENTS_RATE_LIMITED_CODE,
+        retryAt: NOW,
+        autoRetries: DAILY_CONTENTS_RATE_LIMIT_MAX_AUTO_RECOVERIES,
+      },
+    });
+
+    assert.equal(retry.code, "http");
+    assert.equal(
+      retry.retryAt,
+      NOW + DAILY_CONTENTS_RETRY_AFTER_MS,
+      "comportamiento previo: 1 h",
+    );
+    assert.equal(retry.autoRetries, undefined, "sin contador para no-429");
+
+    assert.equal(
+      resolveDailyContentsRecoveryPlan({
+        errorScope: { day: DAY, ...retry },
+        localDay: DAY,
+        now: NOW,
+      }),
+      null,
+      `H2: sin recuperacion automatica para HTTP ${status}`,
+    );
+  }
 });

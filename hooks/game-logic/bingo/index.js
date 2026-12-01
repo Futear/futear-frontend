@@ -1,4 +1,5 @@
 import { now } from "@/lib/date/now";
+import { isAchievementsEnabled } from "@/lib/gameFeatures";
 
 const GRID_SIZE = 3;
 const TOTAL_CELLS = GRID_SIZE * GRID_SIZE;
@@ -736,39 +737,48 @@ function createAttributeCandidates(players) {
   }
 
   // Trofeos disponibles en el dataset.
-  const trophyNames = new Map();
+  //
+  // achievements DESACTIVADO (config/gameFeatures.json): no se
+  // generan candidatos locales de trofeos (datos incompletos en
+  // MongoDB). Los objetivos del PAYLOAD backend no se tocan
+  // (contrato de nueve celdas); la invalidacion de versiones
+  // (fv/ach0) hace que el backend regenere sin achievements.
+  // Los jugadores NUNCA se filtran por logros incompletos.
+  if (isAchievementsEnabled()) {
+    const trophyNames = new Map();
 
-  for (const player of players) {
-    for (const trophy of asArray(player?.trophies)) {
-      const id =
-        typeof trophy === "string"
-          ? normalizeId(trophy)
-          : normalizeId(
-              trophy?.name ??
-                trophy?.title ??
-                trophy?.competitionName ??
-                trophy?._id ??
-                trophy?.id,
-            );
+    for (const player of players) {
+      for (const trophy of asArray(player?.trophies)) {
+        const id =
+          typeof trophy === "string"
+            ? normalizeId(trophy)
+            : normalizeId(
+                trophy?.name ??
+                  trophy?.title ??
+                  trophy?.competitionName ??
+                  trophy?._id ??
+                  trophy?.id,
+              );
 
-      if (!id || trophyNames.has(id)) continue;
+        if (!id || trophyNames.has(id)) continue;
 
-      trophyNames.set(
+        trophyNames.set(
+          id,
+          typeof trophy === "string"
+            ? trophy
+            : (trophy?.name ?? trophy?.title ?? trophy?.competitionName ?? id),
+        );
+      }
+    }
+
+    for (const [id, name] of trophyNames) {
+      addAttribute(
         id,
-        typeof trophy === "string"
-          ? trophy
-          : (trophy?.name ?? trophy?.title ?? trophy?.competitionName ?? id),
+        name,
+        "trophy",
+        players.filter((player) => getPlayerTrophyIds(player).includes(id)),
       );
     }
-  }
-
-  for (const [id, name] of trophyNames) {
-    addAttribute(
-      id,
-      name,
-      "trophy",
-      players.filter((player) => getPlayerTrophyIds(player).includes(id)),
-    );
   }
 
   // Estadísticas acumuladas entre clubes.
@@ -1067,29 +1077,86 @@ export const bingoLogic = {
 
     const scopeType = getScopeType(gameDefinition, datasets, {
       scope,
-      scopeType: content?.scopeType ?? payload?.scopeType,
+      scopeType:
+        content?.scopeType ??
+        payload?.scopeType ??
+        unwrapped?.context ??
+        content?.context,
     });
+
+    const isClubScope = scopeType === "club";
 
     const datasetPlayers = uniquePlayers(datasets?.players);
 
-    const suppliedPool = Array.isArray(payload.playerPool)
-      ? payload.playerPool
-      : [];
+    const suppliedPool = uniquePlayers(
+      Array.isArray(payload.playerPool) ? payload.playerPool : [],
+    );
 
     /*
-     * El pool y los datasets forman un único índice de jugadores.
-     * Así se pueden resolver validPlayerIds sin duplicar objetos
-     * dentro de cada objetivo.
+     * En context=club, el backend es la fuente de verdad.
+     *
+     * No mezclar el pool recibido con datasets globales:
+     * los jugadores del payload ya fueron filtrados
+     * por el entityId del club en el backend.
      */
-    const availablePlayers = uniquePlayers([
-      ...suppliedPool,
-      ...datasetPlayers,
-    ]);
+    const availablePlayers = isClubScope
+      ? suppliedPool
+      : uniquePlayers([...suppliedPool, ...datasetPlayers]);
 
     let objectives = getPayloadObjectives(payload, availablePlayers);
+
     let generatedFromDatasets = false;
 
-    if (!hasNineValidObjectives(objectives)) {
+    /*
+     * En clubes no se permite generar objetivos locales
+     * utilizando datasets como fallback.
+     */
+    if (isClubScope) {
+      if (
+        !unwrapped ||
+        suppliedPool.length < TOTAL_CELLS ||
+        !hasNineValidObjectives(objectives)
+      ) {
+        throw new Error(
+          "[Bingo] El contenido del club está incompleto. " +
+            "Se necesitan nueve objetivos válidos y " +
+            "al menos nueve jugadores del backend.",
+        );
+      }
+
+      /*
+       * Solo pueden ser respuestas válidas jugadores
+       * presentes en el pool autorizado del backend.
+       *
+       * Esta intersección evita que un validPlayerIds
+       * heredado incorpore jugadores externos al pool.
+       */
+      const allowedPlayerIds = new Set(
+        suppliedPool.map(getPlayerId).filter(Boolean),
+      );
+
+      objectives = objectives.map((objective) => ({
+        ...objective,
+        validPlayerIds: normalizeIdList(objective.validPlayerIds).filter((id) =>
+          allowedPlayerIds.has(id),
+        ),
+        validPlayers: uniquePlayers(objective.validPlayers).filter((player) =>
+          allowedPlayerIds.has(getPlayerId(player)),
+        ),
+      }));
+
+      if (!hasNineValidObjectives(objectives)) {
+        throw new Error(
+          "[Bingo] El contenido del club contiene " +
+            "objetivos sin jugadores válidos dentro " +
+            "del pool autorizado.",
+        );
+      }
+    } else if (!hasNineValidObjectives(objectives)) {
+      /*
+       * Global y Competition conservan la generación
+       * local alternativa que tenían anteriormente.
+       */
       console.info(
         "[Bingo] El contenido no trae nueve objetivos válidos; usando datasets.",
         {
@@ -1112,30 +1179,49 @@ export const bingoLogic = {
 
     let playerPool;
 
+    /*
+     * BINGO — POOL DE JUGADORES POR CONTEXTO
+     *
+     * GLOBAL:
+     * - Utiliza exclusivamente el playerPool generado por el backend.
+     * - No incorpora jugadores adicionales desde datasets.players.
+     * - Conserva los objetivos globales.
+     *
+     * CLUB:
+     * - Utiliza exclusivamente los jugadores del club correspondiente.
+     * - El backend ya filtró los jugadores por entityId.
+     * - No incorpora jugadores ajenos al club.
+     *
+     * COMPETITION:
+     * - Respeta el playerPool suministrado por el backend.
+     *
+     * FALLBACK:
+     * - Si Global o Competition necesitan generar objetivos
+     *   localmente, utilizan el pool derivado de sus datasets.
+     * - Club nunca utiliza fallback local.
+     */
+
     if (generatedFromDatasets) {
+      // Fallback local, únicamente para contextos permitidos.
       playerPool = buildGeneratedPlayerPool(objectives, {
         ...datasets,
         players: datasetPlayers,
       });
+    } else if (suppliedPool.length > 0) {
+      // El backend es la fuente de verdad para el pool generado.
+      playerPool = suppliedPool;
     } else {
-      playerPool = buildPlayerPool(
-        suppliedPool.length > 0 ? suppliedPool : datasetPlayers,
-        objectives,
-        datasetPlayers,
-      );
+      // No inventar jugadores cuando falta contenido válido.
+      playerPool = [];
     }
 
     if (playerPool.length === 0) {
       throw new Error(
-        "[Bingo] No hay jugadores disponibles para sortear. Verificá datasets.players y payload.playerPool.",
+        "[Bingo] No hay jugadores disponibles para sortear. " +
+          "Verificá datasets.players y payload.playerPool.",
       );
     }
 
-    /*
-     * El pool solo contiene objetos únicos.
-     * Cada objetivo mantiene sus IDs de validación, no una copia
-     * independiente de cada objeto jugador.
-     */
     const shuffledPool = shuffle(playerPool);
 
     const modeType =

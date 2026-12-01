@@ -3,6 +3,26 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { getGameLogic } from "@/lib/gameLogicRegistry";
 
+const INITIAL_GAME = {
+  phase: "idle",
+  state: null,
+  context: null,
+  result: null,
+  mode: null,
+};
+
+function normalizeGameError(error) {
+  if (error instanceof Error) {
+    return error;
+  }
+
+  return new Error(
+    typeof error === "string" && error.trim()
+      ? error
+      : "No se pudo inicializar el juego.",
+  );
+}
+
 export function useGameLogic({
   datasets,
   content,
@@ -12,13 +32,16 @@ export function useGameLogic({
 }) {
   const [definition, setDefinition] = useState(null);
   const [error, setError] = useState(null);
-  const [game, setGame] = useState({
-    phase: "idle",
-    state: null,
-    context: null,
-    result: null,
-    mode: null,
-  });
+
+  const [game, setGame] = useState(() => ({
+    ...INITIAL_GAME,
+  }));
+
+  const startedRef = useRef(false);
+
+  /* =========================================================
+     LOAD GAME LOGIC
+  ========================================================= */
 
   useEffect(() => {
     let cancelled = false;
@@ -32,11 +55,12 @@ export function useGameLogic({
         if (!cancelled) {
           setDefinition(logic);
         }
-      } catch (e) {
-        console.error(e);
+      } catch (error) {
+        console.error("[useGameLogic] Error loading logic:", error);
 
         if (!cancelled) {
-          setError(e);
+          setDefinition(null);
+          setError(normalizeGameError(error));
         }
       }
     }
@@ -48,16 +72,25 @@ export function useGameLogic({
     };
   }, [gameDefinition.logic]);
 
-  const startedRef = useRef(false);
+  /* =========================================================
+     START
 
-  /* ================= START ================= */
+     Contrato abstracto:
+       true  -> setup válido, partida inicializada.
+       false -> lógica no disponible, setup inválido
+                o excepción durante setup.
+
+     No conoce gameType, engine ni motores concretos.
+  ========================================================= */
 
   const start = useCallback(
     (selectedMode = null, restoredState = null) => {
-      if (!definition) return;
+      if (!definition) {
+        return false;
+      }
 
       if (startedRef.current) {
-        return;
+        return false;
       }
 
       startedRef.current = true;
@@ -70,39 +103,91 @@ export function useGameLogic({
         resolvedMode,
       });
 
-      const initial = definition.setup({
-        datasets,
-        content,
-        mode: resolvedMode,
-        gameDefinition,
-        scope,
-      });
+      try {
+        const initial = definition.setup({
+          datasets,
+          content,
+          mode: resolvedMode,
+          gameDefinition,
+          scope,
+        });
 
-      console.log("RESTORED", restoredState);
+        /*
+         * Contrato existente de los motores:
+         *
+         * Un setup sin estado válido no puede iniciar
+         * una partida.
+         *
+         * Rechazamos null y undefined, sin asumir
+         * que el estado deba ser un objeto.
+         */
+        if (initial?.state == null) {
+          throw new Error(
+            "No se pudo iniciar el juego con los datos disponibles.",
+          );
+        }
 
-      setGame({
-        phase: "playing",
+        /*
+         * El setup se ejecuta también al restaurar.
+         * Esto permite validar el contenido y reconstruir
+         * el contexto requerido por el motor.
+         *
+         * El estado persistido tiene prioridad cuando existe.
+         */
+        const nextState = restoredState ?? initial.state;
 
-        state: restoredState ?? initial.state,
+        console.log("RESTORED", restoredState);
 
-        context: initial.context || {},
+        setError(null);
 
-        result: null,
+        setGame({
+          phase: "playing",
+          state: nextState,
+          context: initial.context ?? {},
+          result: null,
+          mode: resolvedMode,
+        });
 
-        mode: resolvedMode,
-      });
+        return true;
+      } catch (error) {
+        /*
+         * Una inicialización fallida NO debe:
+         *
+         * - iniciar el juego;
+         * - bloquear intentos posteriores;
+         * - crear un estado playing inválido.
+         */
+        startedRef.current = false;
+
+        const normalizedError = normalizeGameError(error);
+
+        console.error(
+          "[useGameLogic] Error initializing game:",
+          normalizedError,
+        );
+
+        setError(normalizedError);
+
+        return false;
+      }
     },
     [definition, datasets, content, mode, gameDefinition, scope],
   );
 
-  /* ================= DISPATCH ================= */
+  /* =========================================================
+     DISPATCH
+  ========================================================= */
 
   const dispatch = useCallback(
     (action) => {
-      console.log("ACTION", action.type);
-      if (!definition) return null;
+      console.log("ACTION", action?.type);
+
+      if (!definition) {
+        return null;
+      }
 
       let actionResult = null;
+
       setGame((prev) => {
         if (prev.phase !== "playing") {
           return prev;
@@ -127,7 +212,7 @@ export function useGameLogic({
           return {
             ...prev,
             phase: "end",
-            state: result.result?.gameData || prev.state,
+            state: result.result?.gameData ?? prev.state,
             result: result.result,
           };
         }
@@ -144,24 +229,32 @@ export function useGameLogic({
     [definition, datasets, content],
   );
 
+  /* =========================================================
+     DEBUG
+  ========================================================= */
+
   useEffect(() => {
     console.log("PHASE", game.phase);
     console.log("STATE", game.state);
   }, [game]);
 
-  /* ================= RESET ================= */
+  /* =========================================================
+     RESET
+  ========================================================= */
 
   const reset = useCallback(() => {
     startedRef.current = false;
 
+    setError(null);
+
     setGame({
-      phase: "idle",
-      state: null,
-      context: null,
-      result: null,
-      mode: null,
+      ...INITIAL_GAME,
     });
   }, []);
+
+  /* =========================================================
+     PUBLIC API
+  ========================================================= */
 
   return {
     ready: !!definition,

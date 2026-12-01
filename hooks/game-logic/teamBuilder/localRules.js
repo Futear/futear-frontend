@@ -63,18 +63,35 @@ export const localRules = {
       scopeClub = clubs[0];
     }
 
+    /*
+       club: el club del scope (entityId) NUNCA es candidato a
+       objetivo. Se compara por ID normalizado y se aplica en
+       TODOS los caminos de filtrado y fallback. En global la
+       función queda identica al comportamiento previo.
+     */
+    const isScopeClubTarget = (club) =>
+      context === "club" &&
+      Boolean(safeScopeId) &&
+      normalizeId(club?._id) === safeScopeId;
+
     const leagueId = scopeClub?.leagueId;
 
     /* =========================
        BASE PLAYERS / COACHES
     ========================= */
 
+    /* En contexto club el filtrado usa el entityId real del
+       club (safeScopeId); en global manda scopeClub, igual
+       que siempre. */
+    const filterClubId =
+      context === "club" && safeScopeId ? safeScopeId : scopeClub._id;
+
     let basePlayers = players.filter((p) =>
-      playerPlayedInClub(p, scopeClub._id),
+      playerPlayedInClub(p, filterClubId),
     );
 
     let baseCoaches = coaches.filter((c) =>
-      coachWorkedInClub(c, scopeClub._id),
+      coachWorkedInClub(c, filterClubId),
     );
 
     // fallback
@@ -88,17 +105,23 @@ export const localRules = {
     let targetClubs = clubs.filter(
       (c) =>
         normalizeId(c.leagueId) === normalizeId(leagueId) &&
-        normalizeId(c._id) !== normalizeId(scopeClub._id),
+        normalizeId(c._id) !== normalizeId(scopeClub._id) &&
+        !isScopeClubTarget(c),
     );
 
     if (!targetClubs.length) {
       targetClubs = clubs.filter(
-        (c) => normalizeId(c._id) !== normalizeId(scopeClub._id),
+        (c) =>
+          normalizeId(c._id) !== normalizeId(scopeClub._id) &&
+          !isScopeClubTarget(c),
       );
     }
 
     if (!targetClubs.length) {
-      targetClubs = clubs;
+      /* Último recurso: en club el club del scope sigue
+         excluido (nunca se reintegra). En global equivale al
+         previo `targetClubs = clubs`. */
+      targetClubs = clubs.filter((c) => !isScopeClubTarget(c));
     }
 
     return {

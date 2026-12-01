@@ -23,10 +23,10 @@ test("motores sin globals: no requieren ninguno", () => {
   for (const engine of [
     "wordle",
     "career",
+    "orderCareer",
     "link",
     "connections",
     "moreOrLess",
-    "teamBuilder",
     "guess",
   ]) {
     assert.deepEqual(
@@ -58,6 +58,58 @@ test("match y top: los tres globals", () => {
   for (const engine of ["match", "top"]) {
     assert.deepEqual(getRequiredGlobalDatasets(engine), THREE);
   }
+});
+
+test("teamBuilder: clubs + competitions (nationalTeams NO)", () => {
+  assert.equal(isKnownEngine("teamBuilder"), true);
+  assert.deepEqual(getRequiredGlobalDatasets("teamBuilder"), [
+    "clubs",
+    "competitions",
+  ]);
+});
+
+test("teamBuilder: ready NO hasta cargar clubs y competitions", () => {
+  const required = getRequiredGlobalDatasets("teamBuilder");
+
+  const base = {
+    requiredGlobalDatasets: required,
+    needsPlayers: true,
+    needsCoaches: true,
+    context: "club",
+    players: [],
+    coaches: [],
+    nationalTeamsLoaded: false,
+  };
+
+  /* team-local sin clubs: el juego NO esta listo */
+  assert.equal(
+    computeDatasetsReady({
+      ...base,
+      clubsLoaded: false,
+      competitionsLoaded: true,
+    }),
+    false,
+  );
+
+  /* team-league sin competitions: el juego NO esta listo */
+  assert.equal(
+    computeDatasetsReady({
+      ...base,
+      clubsLoaded: true,
+      competitionsLoaded: false,
+    }),
+    false,
+  );
+
+  /* ambos obligatorios cargados: listo sin nationalTeams */
+  assert.equal(
+    computeDatasetsReady({
+      ...base,
+      clubsLoaded: true,
+      competitionsLoaded: true,
+    }),
+    true,
+  );
 });
 
 /* =========================================================

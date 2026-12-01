@@ -1,0 +1,76 @@
+{
+  "_id": "1581628d4f311acae0dd23fa",
+  "name": "FutBostero",
+  "slug": "futbostero",
+  "context": "club",
+  "entityId": "6845d1a12a6508b8040e8cda",
+  "entityModel": "Club",
+  "enabled": true,
+  "visibility": "public",
+
+  "identity": {
+    "fanBase": "Boca Juniors",
+    "nickname": "FutBostero",
+    "slogan": "FutBostero",
+    "federation": {
+      "name": "AFA",
+      "slug": "afa",
+      "logo": "/images/federations/afa.svg"
+    }
+  },
+
+  "branding": {
+    "logo": "/images/scopes/club/futbostero/logo.png",
+    "shield": "/images/scopes/club/futbostero/shield.webp",
+    "icons": {
+      "favicon": "/images/scopes/club/futbostero/favicon.ico",
+      "favicon16": "/images/scopes/club/futbostero/favicon-16x16.png",
+      "favicon32": "/images/scopes/club/futbostero/favicon-32x32.png",
+      "apple": "/images/scopes/club/futbostero/apple-touch-icon.png",
+      "icon192": "/images/scopes/club/futbostero/android-chrome-192x192.png",
+      "icon512": "/images/scopes/club/futbostero/android-chrome-512x512.png",
+      "manifest": "/images/scopes/club/futbostero/site.webmanifest"
+    }
+  },
+
+  "scheduler": {
+    "events": [],
+    "fixedGames": [
+      {
+        "gameType": "team-local",
+        "order": 1
+      },
+      {
+        "gameType": "team-league",
+        "order": 2
+      },
+      {
+        "gameType": "more-or-less-goals",
+        "order": 3
+      },
+      {
+        "gameType": "more-or-less-matches",
+        "order": 4
+      },
+      {
+        "gameType": "wordle-player",
+        "order": 5
+      },
+      {
+        "gameType": "grid-clubs",
+        "order": 6
+      },
+      {
+        "gameType": "bingo",
+        "order": 7
+      }
+    ],
+    "rotating": {
+      "enabled": true,
+      "poolId": "clubs",
+      "gamesPerDay": 1,
+      "startDate": "",
+      "excludedDays": []
+    }
+  }
+}

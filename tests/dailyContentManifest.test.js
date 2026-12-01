@@ -26,13 +26,16 @@
  *   - mundial.json fixedGames: team-worldcup-clubs,
  *     team-national, more-or-less-matches, more-or-less-goals
  *     (todos ["competition", ...]).
- *   - La rotacion activa (futcuervo pool "clubs") solo rota
- *     juegos manuales -> no agrega generated.
+ *   - La rotacion activa (futcuervo pool "clubs") rota juegos
+ *     manuales y order-career (generated): el manifiesto solo
+ *     agrega order-career los dias en que le toca.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildDailyContentManifest } from "@/lib/daily-content-manifest";
+import { resolveGamesForScope } from "@/lib/resolveGames";
+import { resolveRotatingGame } from "@/lib/rotation/resolveRotatingGame";
 
 const GLOBAL_EXPECTED = [
   "team-elite",
@@ -45,7 +48,21 @@ const GLOBAL_EXPECTED = [
   "bingo",
 ];
 
-const FUTCUERVO_EXPECTED = ["bingo"];
+/* order-career es generated y rota en el pool clubs: el
+   manifiesto de futcuervo lo incluye SOLO los dias en que
+   le toca (el resto de los juegos del pool son manuales). */
+function getPoolGameOfDay() {
+  const rotating = resolveGamesForScope("futcuervo").find(
+    (game) => game.gameType === "__rotating__",
+  );
+  const resolved = resolveRotatingGame(rotating?.rotationConfig ?? null, null);
+  return resolved?.currentGame?.gameType ?? null;
+}
+
+const FUTCUERVO_EXPECTED = [
+  "bingo",
+  ...(getPoolGameOfDay() === "order-career" ? ["order-career"] : []),
+];
 
 const MUNDIAL_EXPECTED = [
   "team-worldcup-clubs",

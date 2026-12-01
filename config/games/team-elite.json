@@ -42,7 +42,7 @@
   },
 
   "presentation": {
-    "title": "Equipo de Elite",
+    "title": "Equipo Mundial",
     "subtitle": "Arma el XI con clubes del mundo",
     "description": "Completa el equipo con jugadores que hayan jugado en los clubes indicados. Sin límites de ligas o países.",
     "visual": {
@@ -59,7 +59,7 @@
         },
         {
           "type": "icon",
-          "value": "Gem",
+          "value": "Earth",
           "filter": "secondary",
           "size": {
             "mobile": "10",

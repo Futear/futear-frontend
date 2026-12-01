@@ -1,0 +1,103 @@
+{
+  "gameType": "order-career",
+  "engine": "orderCareer",
+  "logic": "orderCareer",
+
+  "entityType": "player",
+
+  "active": true,
+  "content": {
+    "enabled": true,
+    "source": "manual",
+    "scopes": []
+  },
+
+  "datasets": [],
+
+  "modes": [
+    {
+      "key": "lives",
+      "label": "Vidas",
+      "type": "lives",
+      "baseValue": 3,
+      "enabled": true
+    },
+    {
+      "key": "time",
+      "label": "Tiempo",
+      "type": "time",
+      "baseValue": 120,
+      "enabled": true
+    }
+  ],
+  "flags": {
+    "allowDaily": true,
+    "allowPools": true,
+    "allowEvents": true,
+    "allowInfinite": false,
+    "useStreak": true,
+    "useScore": false,
+    "trackStats": true
+  },
+
+  "presentation": {
+    "title": "Ordená la trayectoria",
+    "subtitle": "Ordená los clubes de la carrera del futbolista",
+    "description": "Reconstruí cronológicamente la trayectoria profesional de un jugador.",
+
+    "visual": {
+      "layout": "row",
+
+      "layers": [
+        {
+          "type": "icon",
+          "value": "Shield",
+          "filter": "secondary",
+          "size": {
+            "mobile": "16",
+            "desktop": "24"
+          }
+        },
+        {
+          "type": "icon",
+          "value": "ArrowDownUp",
+          "filter": "secondary",
+          "size": {
+            "mobile": "10",
+            "desktop": "16"
+          }
+        }
+      ]
+    }
+  },
+
+  "objective": "Ordená cronológicamente los clubes de la trayectoria del jugador",
+
+  "rules": {
+    "lives": [
+      "Conocés al futbolista desde el inicio",
+      "Ordená entre 4 y 7 etapas de su carrera",
+      "Podés arrastrar o intercambiar los clubes",
+      "Cada respuesta incorrecta consume una vida",
+      "Tenés 3 vidas para acertar el orden"
+    ],
+    "time": [
+      "Conocés al futbolista desde el inicio",
+      "Ordená entre 4 y 7 etapas de su carrera",
+      "Podés arrastrar o intercambiar los clubes",
+      "Tenés 120 segundos para acertar el orden",
+      "Confirmá tu respuesta antes de que termine el tiempo"
+    ]
+  },
+  "guide": {
+    "enabled": true,
+    "title": "Cómo jugar Order Career",
+    "steps": [
+      "Observá el futbolista y los clubes que aparecen.",
+      "Ordená los clubes desde el más antiguo hasta el más reciente.",
+      "Mové las tarjetas o intercambiá sus posiciones.",
+      "Confirmá cuando consideres que el orden es correcto.",
+      "Las fechas se revelarán al finalizar la partida."
+    ]
+  }
+}

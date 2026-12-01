@@ -15,8 +15,12 @@ import assert from "node:assert/strict";
 
 import {
   DailyContentsFetchError,
+  DAILY_CONTENTS_RATE_LIMIT_DEFAULT_MS,
+  DAILY_CONTENTS_RATE_LIMIT_MAX_MS,
+  DAILY_CONTENTS_RATE_LIMIT_MIN_MS,
   DAILY_CONTENTS_TIMEOUT_MS,
   fetchDailyContents,
+  parseRetryAfterMs,
   validateDailyContentsResponse,
 } from "@/lib/game-content/fetchDailyContents";
 
@@ -236,4 +240,114 @@ test("respuesta invalida: JSON roto, cuerpo no objeto, sin version, version de o
     version: DAY,
     data: {},
   });
+});
+
+/* =========================================================
+   7. HTTP 429: Retry-After acotado y con default
+   ========================================================= */
+
+function errorResponse(status, headers = null) {
+  return {
+    ok: false,
+    status,
+    ...(headers
+      ? {
+          headers: {
+            get: (name) => headers[name.toLowerCase()] ?? null,
+          },
+        }
+      : {}),
+    json: async () => ({ error: "rate limited" }),
+  };
+}
+
+const fetchWith = (status, headers) => async () =>
+  errorResponse(status, headers);
+
+test("429 con Retry-After en segundos: error http 429 con retryAfterMs", async () => {
+  await assert.rejects(
+    fetchDailyContents({
+      url: URL_OK,
+      day: DAY,
+      fetchImpl: fetchWith(429, { "retry-after": "45" }),
+    }),
+    (err) =>
+      err instanceof DailyContentsFetchError &&
+      err.code === "http" &&
+      err.status === 429 &&
+      err.retryAfterMs === 45_000,
+  );
+});
+
+test("429 sin Retry-After o con valor invalido: sin retryAfterMs (default lo pone el ciclo)", async () => {
+  for (const headers of [undefined, {}, { "retry-after": "no-es-numero" }, { "retry-after": "" }]) {
+    await assert.rejects(
+      fetchDailyContents({
+        url: URL_OK,
+        day: DAY,
+        fetchImpl: fetchWith(429, headers),
+      }),
+      (err) =>
+        err instanceof DailyContentsFetchError &&
+        err.code === "http" &&
+        err.status === 429 &&
+        err.retryAfterMs === undefined,
+    );
+  }
+});
+
+test("429: Retry-After acotado a [1 s, 120 s] al leerlo", async () => {
+  await assert.rejects(
+    fetchDailyContents({
+      url: URL_OK,
+      day: DAY,
+      fetchImpl: fetchWith(429, { "retry-after": "0" }),
+    }),
+    (err) => err.retryAfterMs === DAILY_CONTENTS_RATE_LIMIT_MIN_MS,
+  );
+
+  await assert.rejects(
+    fetchDailyContents({
+      url: URL_OK,
+      day: DAY,
+      fetchImpl: fetchWith(429, { "retry-after": "9999" }),
+    }),
+    (err) => err.retryAfterMs === DAILY_CONTENTS_RATE_LIMIT_MAX_MS,
+  );
+});
+
+test("503 con Retry-After: el header NO se usa fuera de 429", async () => {
+  await assert.rejects(
+    fetchDailyContents({
+      url: URL_OK,
+      day: DAY,
+      fetchImpl: fetchWith(503, { "retry-after": "30" }),
+    }),
+    (err) =>
+      err instanceof DailyContentsFetchError &&
+      err.code === "http" &&
+      err.status === 503 &&
+      err.retryAfterMs === undefined,
+  );
+});
+
+test("parseRetryAfterMs: delta-seconds, fecha HTTP, vencida e invalidos", () => {
+  const now = Date.UTC(2026, 10, 9, 12, 0, 0);
+
+  assert.equal(parseRetryAfterMs("60"), 60_000);
+  assert.equal(parseRetryAfterMs("0"), DAILY_CONTENTS_RATE_LIMIT_MIN_MS);
+  assert.equal(parseRetryAfterMs("9999"), DAILY_CONTENTS_RATE_LIMIT_MAX_MS);
+  assert.equal(
+    parseRetryAfterMs(new Date(now + 30_000).toUTCString(), { now }),
+    30_000,
+  );
+  assert.equal(
+    parseRetryAfterMs(new Date(now - 5_000).toUTCString(), { now }),
+    DAILY_CONTENTS_RATE_LIMIT_MIN_MS,
+  );
+  assert.equal(parseRetryAfterMs("no-es-fecha"), null);
+  assert.equal(parseRetryAfterMs(""), null);
+  assert.equal(parseRetryAfterMs(null), null);
+  assert.equal(parseRetryAfterMs(60), null);
+  assert.equal(DAILY_CONTENTS_RATE_LIMIT_DEFAULT_MS, 60_000);
 });

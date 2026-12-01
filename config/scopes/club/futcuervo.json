@@ -37,36 +37,32 @@
     "events": [],
     "fixedGames": [
       {
-        "gameType": "more-or-less-goals",
-        "order": 2
-      },
-      {
-        "gameType": "more-or-less-matches",
-        "order": 3
+        "gameType": "team-local",
+        "order": 1
       },
       {
         "gameType": "team-league",
+        "order": 2
+      },
+      {
+        "gameType": "more-or-less-goals",
+        "order": 3
+      },
+      {
+        "gameType": "more-or-less-matches",
         "order": 4
       },
       {
-        "gameType": "team-local",
+        "gameType": "wordle-player",
         "order": 5
       },
       {
         "gameType": "grid-clubs",
-        "order": 7
-      },
-      {
-        "gameType": "grid-leagues",
-        "order": 8
-      },
-      {
-        "gameType": "grid-mixed",
-        "order": 9
+        "order": 6
       },
       {
         "gameType": "bingo",
-        "order": 10
+        "order": 7
       }
     ],
     "rotating": {

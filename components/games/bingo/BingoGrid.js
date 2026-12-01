@@ -588,7 +588,7 @@ export default function BingoGrid({
 
           return (
             <BingoCell
-              key={`${cell?.objective?.id || index}-${isFeedbackCell ? feedbackVersion : 0}`}
+              key={cell?.objective?.id || index}
               cell={cell}
               index={index}
               onCellClick={onCellClick}

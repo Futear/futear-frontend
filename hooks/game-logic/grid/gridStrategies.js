@@ -1,4 +1,5 @@
 import { normalizeId } from "./utilsCore";
+import { isAchievementsEnabled } from "@/lib/gameFeatures";
 
 /* =========================
    HELPERS
@@ -91,6 +92,14 @@ function extractNationalityIds(player) {
 ========================= */
 
 function extractTrophyIds(player) {
+  /* achievements DESACTIVADO (config/gameFeatures.json): los
+     trofeos no entran como candidatos/entidades locales (datos
+     incompletos en MongoDB). Con true se restaura el
+     comportamiento original. Los jugadores no se filtran. */
+  if (!isAchievementsEnabled()) {
+    return [];
+  }
+
   return normalizeList(
     (player?.trophies || []).map((t) => (typeof t === "string" ? t : t?.name)),
   );

@@ -3,6 +3,10 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { getLocalDayKey } from "@/lib/date/dayKey";
+import {
+  GAME_CONTENT_STORE_VERSION,
+  migrateGameContentPersistedState,
+} from "@/lib/game-content/gameContentPersistence";
 
 export const useGameContentStore = create(
   persist(
@@ -56,6 +60,13 @@ export const useGameContentStore = create(
             [scopeKey]: {
               version: payload?.version || null,
               data: payload?.data || {},
+              /* Version de features (ach0/ach1) con la que
+                 llego el contenido. Entradas persistidas
+                 ANTES de este campo quedan en null: el hook
+                 las detecta como incompatibles y refetchea
+                 una vez (invalidacion no destructiva: sin
+                 borrar nada del store ni de IndexedDB). */
+              features: payload?.features ?? null,
             },
           },
         })),
@@ -100,7 +111,13 @@ export const useGameContentStore = create(
     {
       name: "game-content-store",
 
-      version: 4,
+      version: GAME_CONTENT_STORE_VERSION,
+
+      /* Solo contentsByScope se persiste. La migracion conserva
+         ese contenido y descarta cualquier errorScope heredado
+         (un bloqueo 429 antiguo no debe sobrevivir a la recarga). */
+      migrate: (persistedState) =>
+        migrateGameContentPersistedState(persistedState),
 
       partialize: (state) => ({
         contentsByScope: state.contentsByScope,

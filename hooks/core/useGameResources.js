@@ -13,6 +13,7 @@ import {
   getRequiredGlobalDatasets,
 } from "@/lib/datasets/globalDatasetNeeds";
 import { isGlobalReadEnabled } from "@/lib/datasets/globalReads";
+import { resolveRequiredDatasets } from "@/lib/datasets/scopedDatasetNeeds";
 
 function buildScopeKey(context, scopeId) {
   if (context === "global") return "global";
@@ -42,9 +43,19 @@ export function useGameResources({
   datasetRetryToken = 0,
   globalReadsRetryToken = 0,
 }) {
+  /* Datasets EFECTIVOS del juego para el contexto actual.
+     Caso acotado (FutMundial): los dos More or Less en
+     competition no piden "players" porque su fuente es el
+     contenido diario generado (ver
+     lib/datasets/scopedDatasetNeeds.js). Global y club
+     conservan exactamente lo declarado en config. */
   const requiredDatasets = useMemo(() => {
-    return gameDefinition.datasets || [];
-  }, [gameDefinition.datasets]);
+    return resolveRequiredDatasets({
+      datasets: gameDefinition.datasets || [],
+      gameDefinition,
+      context,
+    });
+  }, [gameDefinition, context]);
 
   const needsPlayers = requiredDatasets.includes("players");
   const needsCoaches = requiredDatasets.includes("coaches");

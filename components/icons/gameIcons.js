@@ -13,6 +13,7 @@ import {
   BookOpen,
   BetweenHorizontalStart,
   ArrowUpDown,
+  ArrowDownUp,
   Grid3X3,
   Shield,
   BringToFront,
@@ -39,6 +40,7 @@ import {
   GalleryVerticalEnd,
   Handshake,
   ShieldUser,
+  Earth,
 } from "lucide-react";
 
 const iconMap = {
@@ -54,6 +56,7 @@ const iconMap = {
   BookOpen,
   BetweenHorizontalStart,
   ArrowUpDown,
+  ArrowDownUp,
   Grid3X3,
   Shield,
   BringToFront,
@@ -80,6 +83,7 @@ const iconMap = {
   GalleryVerticalEnd,
   Handshake,
   User,
+  Earth,
 };
 
 export function GameIcon({ name, size = 20, className = "" }) {

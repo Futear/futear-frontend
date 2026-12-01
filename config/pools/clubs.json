@@ -2,15 +2,7 @@
   "slug": "clubs",
   "name": "Clubes",
   "description": "Pool de rotación para los scopes de clubes",
-  "games": [
-    "wordle-player",
-    "shirt",
-    "career",
-    "top",
-    "link",
-    "connections",
-    "match"
-  ],
+  "games": ["shirt", "career", "top", "link", "connections", "match", "order-career"],
   "editable": true,
   "active": true,
   "rotation": {
